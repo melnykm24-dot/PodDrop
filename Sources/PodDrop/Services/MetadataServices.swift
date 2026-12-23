@@ -82,46 +82,66 @@ enum MusicBrainz {
         let score: Int?
         enum CodingKeys: String, CodingKey { case id, title, length, releases, score; case artistCredit = "artist-credit" }
     }
+    struct StubMedium: Decodable { let format: String?; let trackCount: Int?
+        enum CodingKeys: String, CodingKey { case format; case trackCount = "track-count" } }
     struct ReleaseStub: Decodable {
         let id: String; let title: String?; let status: String?; let date: String?
         let releaseGroup: ReleaseGroup?
-        enum CodingKeys: String, CodingKey { case id, title, status, date; case releaseGroup = "release-group" }
+        let media: [StubMedium]?
+        enum CodingKeys: String, CodingKey { case id, title, status, date, media; case releaseGroup = "release-group" }
     }
 
-    /// Серед знайдених записів вибирає той, що є на оригінальному студійному альбомі:
-    /// офіційний, тип «Album», без «Compilation/Live/Soundtrack», найраніший.
-    static func bestAlbumMatch(_ recs: [Recording], title: String, artist: String) -> (recordingID: String, releaseIDs: [String])? {
-        let tKey = title.normalizedKey, aKey = artist.normalizedKey
-        let matching = recs.filter { r in
-            let rt = r.title.normalizedKey
-            let titleOK = rt == tKey || rt.hasPrefix(tKey) || tKey.hasPrefix(rt)
-            let ra = credit(r.artistCredit).normalizedKey
-            return titleOK && (ra.contains(aKey) || aKey.contains(ra))
+    /// Оцінка релізу: найвище — офіційний студійний альбом (не сингл, не збірка, не концерт, не саундтрек),
+    /// стандартне видання на CD, найраніша дата.
+    static func stubScore(_ s: ReleaseStub) -> Int {
+        var v = 0
+        let primary = s.releaseGroup?.primaryType ?? ""
+        let secondary = (s.releaseGroup?.secondaryTypes ?? []).map { $0.lowercased() }
+        if s.status == "Official" { v += 4 } else if s.status != nil { v -= 6 }
+        switch primary {
+        case "Album": v += 20
+        case "EP": v += 4
+        case "Single": v -= 5
+        default: v -= 2
         }
-        let pool = matching.isEmpty ? recs.filter { ($0.score ?? 0) >= 95 } : matching
-        func stubScore(_ s: ReleaseStub) -> Int {
-            var v = 0
-            if s.status == "Official" { v += 4 }
-            if s.releaseGroup?.primaryType == "Album" { v += 6 }
-            else if s.releaseGroup?.primaryType == "EP" { v += 2 }
-            if s.releaseGroup?.secondaryTypes?.isEmpty ?? true { v += 3 }
-            return v
+        if secondary.isEmpty { v += 12 }
+        for bad in ["compilation", "live", "soundtrack", "remix", "dj-mix", "mixtape/street", "demo", "interview", "spokenword", "audio drama"] where secondary.contains(bad) {
+            v -= 10
         }
-        var best: (rec: String, stub: ReleaseStub, score: Int)?
-        var all: [(String, ReleaseStub)] = []
-        for r in pool { for s in r.releases ?? [] { all.append((r.id, s)) } }
-        for (rid, s) in all {
-            let sc = stubScore(s)
-            let date = s.date ?? "9999"
-            if best == nil || sc > best!.score || (sc == best!.score && date < (best!.stub.date ?? "9999")) {
-                best = (rid, s, sc)
-            }
-        }
-        guard let b = best else { return pool.first.map { ($0.id, ($0.releases ?? []).map(\.id)) } }
-        // Решта релізів цього запису — як запасні, найкращі першими.
-        let others = all.filter { $0.0 == b.rec && $0.1.id != b.stub.id }.sorted { stubScore($0.1) > stubScore($1.1) }.map(\.1.id)
-        return (b.rec, [b.stub.id] + others)
+        let title = (s.title ?? "").lowercased()
+        for w in ["deluxe", "special", "expanded", "anniversary", "edition", "remaster", "collector", "box", "bonus"] where title.contains(w) { v -= 3 }
+        let formats = (s.media ?? []).compactMap { $0.format?.lowercased() }
+        if formats.contains(where: { $0.contains("cd") }) { v += 2 }
+        if formats.contains(where: { $0.contains("dvd") || $0.contains("blu-ray") || $0.contains("vhs") }) { v -= 8 }
+        return v
     }
+
+    /// Серед знайдених записів вибирає той, що є на оригінальному студійному альбомі.
+    /// Повертає ID запису і релізи, найкращий першим.
+    static func bestAlbumMatch(_ recs: [Recording], title: String, artist: String) -> (recordingID: String, releaseIDs: [String], scores: [String: Int])? {
+        let tKey = title.normalizedKey, aKey = artist.normalizedKey
+        func artistOK(_ r: Recording) -> Bool {
+            let ra = credit(r.artistCredit).normalizedKey
+            return aKey.isEmpty || ra.contains(aKey) || aKey.contains(ra)
+        }
+        // Спершу точний збіг назви, і лише якщо такого немає — «назва + щось» (Radio Edit тощо).
+        var pool = recs.filter { $0.title.normalizedKey == tKey && artistOK($0) }
+        if pool.isEmpty { pool = recs.filter { ($0.title.normalizedKey.hasPrefix(tKey) || tKey.hasPrefix($0.title.normalizedKey)) && artistOK($0) } }
+        if pool.isEmpty { pool = recs.filter { ($0.score ?? 0) >= 95 } }
+        var all: [(rec: String, stub: ReleaseStub, score: Int)] = []
+        for r in pool { for st in r.releases ?? [] { all.append((r.id, st, stubScore(st))) } }
+        guard !all.isEmpty else { return pool.first.map { ($0.id, [], [:]) } }
+        all.sort { a, b in
+            if a.score != b.score { return a.score > b.score }
+            return (a.stub.date?.isEmpty == false ? a.stub.date! : "9999") < (b.stub.date?.isEmpty == false ? b.stub.date! : "9999")
+        }
+        let best = all[0]
+        var ids: [String] = []
+        var scores: [String: Int] = [:]
+        for x in all where x.rec == best.rec && !ids.contains(x.stub.id) { ids.append(x.stub.id); scores[x.stub.id] = x.score }
+        return (best.rec, ids, scores)
+    }
+
     struct Track: Decodable {
         let position: Int
         let title: String
@@ -171,7 +191,7 @@ enum MusicBrainz {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "\"", with: "") }
         var q = "recording:\"\(esc(title))\""
         if !artist.isEmpty { q += " AND artist:\"\(esc(artist))\"" }
-        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "15"])
+        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "25"])
         return try await HTTP.shared.json(SearchResult.self, url, minInterval: 1.05).recordings ?? []
     }
 

@@ -104,22 +104,38 @@ extension AppState {
                         }
                     }
                 }
-                // AcoustID знайшов запис, але без списку релізів — беремо релізи з MusicBrainz.
-                if let rid = item.recordingID, item.releaseCandidates.isEmpty, let rec = try? await MusicBrainz.recording(rid),
-                   let best = MusicBrainz.bestAlbumMatch([rec], title: rec.title, artist: MusicBrainz.credit(rec.artistCredit)) {
-                    item.releaseCandidates = best.releaseIDs
+                // Назва й виконавець, за якими шукатимемо альбом.
+                var searchTitle = item.tags.title
+                var searchArtist = item.tags.artist
+                var fpRecording: MusicBrainz.Recording?
+                if let rid = item.recordingID, let rec = try? await MusicBrainz.recording(rid) {
+                    // Звук упізнано: беремо точну назву й виконавця з бази, а не з файлу.
+                    fpRecording = rec
+                    searchTitle = rec.title
+                    searchArtist = TagCleaner.splitFeat(MusicBrainz.credit(rec.artistCredit)).0
                 }
-                if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty {
-                    // Пробуємо повну назву, потім коротші варіанти («Smooth Criminal THIS IS IT» → «Smooth Criminal»).
-                    for variant in TagCleaner.searchVariants(item.tags.title) {
-                        guard let recs = try? await MusicBrainz.searchRecording(title: variant, artist: item.tags.artist),
-                              let best = MusicBrainz.bestAlbumMatch(recs, title: variant, artist: item.tags.artist) else { continue }
+                // Один і той самий запис буває на десятках релізів (сингли, збірки, концерти).
+                // Шукаємо всі записи з цією назвою й виконавцем і беремо оригінальний студійний альбом.
+                var found = false
+                if item.kind == .music, !searchTitle.isEmpty, !searchArtist.isEmpty {
+                    let variants = fpRecording == nil ? TagCleaner.searchVariants(searchTitle) : [searchTitle]
+                    for variant in variants {
+                        guard let recs = try? await MusicBrainz.searchRecording(title: variant, artist: searchArtist),
+                              let best = MusicBrainz.bestAlbumMatch(recs, title: variant, artist: searchArtist),
+                              !best.releaseIDs.isEmpty else { continue }
                         item.recordingID = best.recordingID
                         item.releaseCandidates = best.releaseIDs
-                        item.recognizedBy = "за назвою"
+                        item.releaseScores = best.scores
+                        if item.recognizedBy == nil { item.recognizedBy = "за назвою" }
                         item.recognitionNote = nil
+                        found = true
                         break
                     }
+                }
+                // Пошук нічого не дав, але звук упізнано — беремо релізи самого запису.
+                if !found, let rec = fpRecording, let best = MusicBrainz.bestAlbumMatch([rec], title: rec.title, artist: "") {
+                    item.releaseCandidates = best.releaseIDs
+                    item.releaseScores = best.scores
                 }
                 if item.kind == .music, item.recordingID == nil, item.recognitionNote == nil {
                     item.recognitionNote = item.tags.artist.isEmpty
@@ -137,17 +153,18 @@ extension AppState {
                 busy = "Шукаю альбом: \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
                 var seenIDs = Set<String>()
                 let unique = item.releaseCandidates.filter { seenIDs.insert($0).inserted }
+                // Спершу якість (студійний альбом), потім — реліз, спільний для більшості треків папки.
                 let ranked = unique.enumerated().sorted { a, b in
+                    let sa = item.releaseScores[a.element] ?? 0, sb = item.releaseScores[b.element] ?? 0
+                    if sa != sb { return sa > sb }
                     let ca = counts[a.element] ?? 0, cb = counts[b.element] ?? 0
                     return ca != cb ? ca > cb : a.offset < b.offset
                 }.map(\.element)
                 var chosen: (MusicBrainz.Release, TrackTags)?
-                for rid in ranked.prefix(4) {
+                for rid in ranked.prefix(5) {
                     guard let rel = try? await MusicBrainz.release(rid), let t = MusicBrainz.tags(for: item.recordingID!, in: rel) else { continue }
-                    if chosen == nil || ((counts[rid] ?? 0) == (counts[chosen!.0.id] ?? 0) && MusicBrainz.score(rel) > MusicBrainz.score(chosen!.0)) {
-                        chosen = (rel, t)
-                    }
-                    if (counts[rid] ?? 0) > 1 && MusicBrainz.score(rel) >= 7 { break }
+                    chosen = (rel, t)
+                    break
                 }
                 if let c = chosen {
                     let rel = c.0, t = c.1
