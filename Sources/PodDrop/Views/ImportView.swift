@@ -4,12 +4,27 @@ import UniformTypeIdentifiers
 struct ImportView: View {
     @EnvironmentObject var state: AppState
     @State private var editing: EditTarget?
+    @AppStorage(Pref.acoustIDKey) private var acoustKey = ""
 
     struct EditTarget: Identifiable { var group: UUID; var item: UUID; var id: UUID { item } }
 
     var body: some View {
         VStack(spacing: 0) {
-            DropZone().padding(16)
+            DropZone().padding(.horizontal, 16).padding(.top, 16).padding(.bottom, acoustKey.trimmed.isEmpty ? 8 : 16)
+            if acoustKey.trimmed.isEmpty || !Fingerprinter.isAvailable {
+                HStack(spacing: 8) {
+                    Image(systemName: "waveform.badge.exclamationmark").foregroundStyle(.orange)
+                    Text(Fingerprinter.isAvailable
+                         ? "Ключ AcoustID не вказано, тому треки впізнаються лише за назвою. Для розпізнавання за звуком встав безкоштовний ключ у Налаштуваннях."
+                         : "Модуль розпізнавання за звуком не знайдено, треки впізнаються лише за назвою.")
+                        .font(.callout)
+                    Spacer()
+                    if Fingerprinter.isAvailable { Button("Налаштування…") { openSettingsWindow() } }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.1)))
+                .padding(.horizontal, 16).padding(.bottom, 12)
+            }
             if state.groups.isEmpty {
                 Spacer()
                 VStack(spacing: 6) {
@@ -24,11 +39,16 @@ struct ImportView: View {
                     ForEach($state.groups) { $group in
                         Section {
                             ForEach($group.items) { $item in
-                                ImportRow(item: $item)
+                                ImportRow(item: $item) { data in
+                                    state.setImportCover(group: group.id, item: item.id, data: data)
+                                }
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) { editing = EditTarget(group: group.id, item: item.id) }
                                     .contextMenu {
                                         Button("Змінити теги…") { editing = EditTarget(group: group.id, item: item.id) }
+                                        Button("Вибрати обкладинку альбому…") {
+                                            if let d = AppState.pickImage() { state.setImportCover(group: group.id, item: item.id, data: d) }
+                                        }
                                         Button(item.include ? "Не додавати" : "Додавати") { item.include.toggle() }
                                     }
                             }
@@ -97,6 +117,10 @@ struct GroupHeader: View {
                         .onSubmit { applyName() }
                         .onChange(of: group.newName) { _ in applyName() }
                 }
+                Button {
+                    if let d = AppState.pickImage() { state.setImportCover(group: group.id, item: nil, data: d, allInGroup: true) }
+                } label: { Label("Обкладинка для всіх…", systemImage: "photo") }
+                .help("Одна обкладинка на всі треки цієї групи")
                 Button { state.removeGroup(group.id) } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
             }
@@ -144,11 +168,26 @@ struct GroupHeader: View {
 
 struct ImportRow: View {
     @Binding var item: ImportItem
+    var onCover: (Data) -> Void = { _ in }
+    @State private var coverTargeted = false
 
     var body: some View {
         HStack(spacing: 10) {
             Toggle("", isOn: $item.include).labelsHidden().toggleStyle(.checkbox)
             CoverView(data: item.cover, size: 44)
+                .overlay {
+                    if item.cover == nil || coverTargeted {
+                        Image(systemName: "plus.circle.fill").font(.system(size: 14)).foregroundStyle(.white, Color.accentColor)
+                            .offset(x: 16, y: 16)
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(coverTargeted ? Color.accentColor : .clear, lineWidth: 2))
+                .onTapGesture { if let d = AppState.pickImage() { onCover(d) } }
+                .onDrop(of: ImageDrop.types, isTargeted: $coverTargeted) { providers in
+                    ImageDrop.load(providers) { onCover($0) }
+                    return true
+                }
+                .help("Клацни, щоб вибрати обкладинку, або перетягни сюди картинку. Вона стане обкладинкою всього альбому.")
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if item.tags.trackNumber > 0 { Text("\(item.tags.trackNumber).").foregroundStyle(.secondary) }
@@ -212,19 +251,24 @@ struct TagEditor: View {
     @Binding var cover: Data?
     @Environment(\.dismiss) private var dismiss
 
+    func setCover(_ d: Data) {
+        cover = ImageUtil.normalizedCover(d, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)) ?? d
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
-                CoverView(data: cover, size: 140, corner: 8)
-                    .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
-                        FileDrop.load(providers) { urls in
-                            if let u = urls.first, let d = try? Data(contentsOf: u) {
-                                cover = ImageUtil.normalizedCover(d, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)) ?? d
-                            }
+                VStack(spacing: 6) {
+                    CoverView(data: cover, size: 140, corner: 8)
+                        .onTapGesture { if let d = AppState.pickImage() { setCover(d) } }
+                        .onDrop(of: ImageDrop.types, isTargeted: nil) { providers in
+                            ImageDrop.load(providers) { setCover($0) }
+                            return true
                         }
-                        return true
-                    }
-                    .help("Перетягни сюди картинку, щоб замінити обкладинку")
+                        .help("Клацни або перетягни сюди картинку, щоб замінити обкладинку")
+                    Button("Вибрати обкладинку…") { if let d = AppState.pickImage() { setCover(d) } }
+                    if cover != nil { Button("Прибрати", role: .destructive) { cover = nil }.buttonStyle(.link) }
+                }
                 Form {
                     TextField("Назва", text: $tags.title)
                     TextField("Виконавець", text: $tags.artist)
@@ -255,5 +299,14 @@ struct TagEditor: View {
         }
         .padding(20)
         .frame(width: 640)
+    }
+}
+
+@MainActor func openSettingsWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    if #available(macOS 14, *) {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    } else {
+        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
     }
 }

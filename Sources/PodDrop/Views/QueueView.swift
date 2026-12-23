@@ -30,6 +30,7 @@ struct QueueView: View {
                     ForEach(state.queued) { rec in
                         TrackLine(rec: rec)
                             .contextMenu {
+                                Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
                                 Button("Прибрати з черги (лишити тільки на Маку)") {
                                     state.update(rec.id) { $0.location = .onlyMac }
                                     state.save()
@@ -43,6 +44,7 @@ struct QueueView: View {
                             TrackLine(rec: rec)
                                 .contextMenu {
                                     Button("Поставити в чергу на iPod") { state.enqueue([rec.id]) }
+                                    Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
                                 }
                         }
                     }

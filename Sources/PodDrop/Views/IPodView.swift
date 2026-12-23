@@ -193,6 +193,11 @@ struct IPodView: View {
                 state.section = .compilations
             }
         }
+        Button("Змінити обкладинку альбому…") {
+            let recIDs = ids.compactMap { id in snap?.tracks.first { $0.persistentID == id }.map { state.ensureRecord(for: $0) } }
+            state.chooseAlbumCover(for: recIDs)
+        }
+        .disabled(!canEdit)
         Divider()
         Button("Видалити з iPod…", role: .destructive) { confirmDelete = ids }
             .disabled(!canEdit)

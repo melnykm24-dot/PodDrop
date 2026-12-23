@@ -124,10 +124,9 @@ struct CompilationEditor: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 8) {
                 CoverView(path: c?.coverFile, size: 150, corner: 6)
-                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                        FileDrop.load(providers) { urls in
-                            if let u = urls.first, let d = try? Data(contentsOf: u) { state.setCompilationCover(cid, imageData: d) }
-                        }
+                    .onTapGesture { chooseCover() }
+                    .onDrop(of: ImageDrop.types, isTargeted: nil) { providers in
+                        ImageDrop.load(providers) { state.setCompilationCover(cid, imageData: $0) }
                         return true
                     }
                 Button("Вибрати обкладинку…") { chooseCover() }.buttonStyle(.link)

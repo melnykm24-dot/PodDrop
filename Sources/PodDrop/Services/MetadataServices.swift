@@ -54,9 +54,49 @@ enum MusicBrainz {
         let length: Int?
         let artistCredit: [ArtistCredit]?
         let releases: [ReleaseStub]?
-        enum CodingKeys: String, CodingKey { case id, title, length, releases; case artistCredit = "artist-credit" }
+        let score: Int?
+        enum CodingKeys: String, CodingKey { case id, title, length, releases, score; case artistCredit = "artist-credit" }
     }
-    struct ReleaseStub: Decodable { let id: String; let title: String?; let status: String?; let date: String? }
+    struct ReleaseStub: Decodable {
+        let id: String; let title: String?; let status: String?; let date: String?
+        let releaseGroup: ReleaseGroup?
+        enum CodingKeys: String, CodingKey { case id, title, status, date; case releaseGroup = "release-group" }
+    }
+
+    /// Серед знайдених записів вибирає той, що є на оригінальному студійному альбомі:
+    /// офіційний, тип «Album», без «Compilation/Live/Soundtrack», найраніший.
+    static func bestAlbumMatch(_ recs: [Recording], title: String, artist: String) -> (recordingID: String, releaseIDs: [String])? {
+        let tKey = title.normalizedKey, aKey = artist.normalizedKey
+        let matching = recs.filter { r in
+            let rt = r.title.normalizedKey
+            let titleOK = rt == tKey || rt.hasPrefix(tKey) || tKey.hasPrefix(rt)
+            let ra = credit(r.artistCredit).normalizedKey
+            return titleOK && (ra.contains(aKey) || aKey.contains(ra))
+        }
+        let pool = matching.isEmpty ? recs.filter { ($0.score ?? 0) >= 95 } : matching
+        func stubScore(_ s: ReleaseStub) -> Int {
+            var v = 0
+            if s.status == "Official" { v += 4 }
+            if s.releaseGroup?.primaryType == "Album" { v += 6 }
+            else if s.releaseGroup?.primaryType == "EP" { v += 2 }
+            if s.releaseGroup?.secondaryTypes?.isEmpty ?? true { v += 3 }
+            return v
+        }
+        var best: (rec: String, stub: ReleaseStub, score: Int)?
+        var all: [(String, ReleaseStub)] = []
+        for r in pool { for s in r.releases ?? [] { all.append((r.id, s)) } }
+        for (rid, s) in all {
+            let sc = stubScore(s)
+            let date = s.date ?? "9999"
+            if best == nil || sc > best!.score || (sc == best!.score && date < (best!.stub.date ?? "9999")) {
+                best = (rid, s, sc)
+            }
+        }
+        guard let b = best else { return pool.first.map { ($0.id, ($0.releases ?? []).map(\.id)) } }
+        // Решта релізів цього запису — як запасні, найкращі першими.
+        let others = all.filter { $0.0 == b.rec && $0.1.id != b.stub.id }.sorted { stubScore($0.1) > stubScore($1.1) }.map(\.1.id)
+        return (b.rec, [b.stub.id] + others)
+    }
     struct Track: Decodable {
         let position: Int
         let title: String
@@ -100,7 +140,7 @@ enum MusicBrainz {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "\"", with: "") }
         var q = "recording:\"\(esc(title))\""
         if !artist.isEmpty { q += " AND artist:\"\(esc(artist))\"" }
-        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "5"])
+        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "15"])
         return try await HTTP.shared.json(SearchResult.self, url, minInterval: 1.05).recordings ?? []
     }
 

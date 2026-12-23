@@ -75,7 +75,8 @@ extension AppState {
                     continue
                 }
                 let existing = await TagReader.read(item.url)
-                item.tags = existing.tags
+                item.tags = TagCleaner.clean(existing.tags, kind: item.kind)
+                if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
                 if item.kind == .music, canFingerprint, let fp = await Fingerprinter.fingerprint(item.url) {
                     if let cands = try? await AcoustID.lookup(fingerprint: fp.fingerprint, duration: fp.duration, key: key), let best = cands.first {
@@ -86,10 +87,10 @@ extension AppState {
                 }
                 if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty,
                    let recs = try? await MusicBrainz.searchRecording(title: item.tags.title, artist: item.tags.artist),
-                   let rec = recs.first(where: { $0.title.normalizedKey == item.tags.title.normalizedKey }) ?? recs.first {
-                    item.recordingID = rec.id
-                    item.releaseCandidates = (rec.releases ?? []).map(\.id)
-                    item.recognizedBy = "за тегами"
+                   let best = MusicBrainz.bestAlbumMatch(recs, title: item.tags.title, artist: item.tags.artist) {
+                    item.recordingID = best.recordingID
+                    item.releaseCandidates = best.releaseIDs
+                    item.recognizedBy = "за назвою"
                 }
                 groups[gi].items[ii] = item
             }
@@ -100,7 +101,12 @@ extension AppState {
             for ii in pending where groups[gi].items[ii].recordingID != nil {
                 var item = groups[gi].items[ii]
                 busy = "Шукаю альбом: \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
-                let ranked = Array(Set(item.releaseCandidates)).sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }
+                var seenIDs = Set<String>()
+                let unique = item.releaseCandidates.filter { seenIDs.insert($0).inserted }
+                let ranked = unique.enumerated().sorted { a, b in
+                    let ca = counts[a.element] ?? 0, cb = counts[b.element] ?? 0
+                    return ca != cb ? ca > cb : a.offset < b.offset
+                }.map(\.element)
                 var chosen: (MusicBrainz.Release, TrackTags)?
                 for rid in ranked.prefix(4) {
                     guard let rel = try? await MusicBrainz.release(rid), let t = MusicBrainz.tags(for: item.recordingID!, in: rel) else { continue }
@@ -118,6 +124,11 @@ extension AppState {
                     item.releaseGroupID = rel.releaseGroup?.id
                 }
                 groups[gi].items[ii] = item
+            }
+            // Однакове оформлення всіх тегів (і тих, що з MusicBrainz, і тих, що з файлу).
+            for ii in pending where groups[gi].items[ii].info?.isSupported == true {
+                let item = groups[gi].items[ii]
+                groups[gi].items[ii].tags = TagCleaner.clean(item.tags, kind: item.kind)
             }
 
             // 3. Збірка різних виконавців без позначки — ставимо її самі.

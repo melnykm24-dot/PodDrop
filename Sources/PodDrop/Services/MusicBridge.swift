@@ -211,7 +211,17 @@ enum MusicBridge {
         var pre = ""
         if let coverPath {
             pre = "set pic to missing value\ntry\nset pic to read (POSIX file \(q(coverPath))) as JPEG picture\nend try\n"
-            lines.append("if pic is not missing value then\ntry\nset data of artwork 1 of t to pic\nend try\nend if")
+            lines.append("""
+            if pic is not missing value then
+                try
+                    set data of artwork 1 of t to pic
+                on error
+                    try
+                        tell t to make new artwork at end of artworks with properties {data:pic}
+                    end try
+                end try
+            end if
+            """)
         }
         let script = pre + """
         tell application "Music"

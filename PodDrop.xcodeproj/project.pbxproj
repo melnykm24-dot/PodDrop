@@ -7,6 +7,7 @@
 	objects = {
 /* Begin PBXBuildFile section */
 		3436BAA4242736D5E3016BF4 /* AppState+Compilations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */; };
+		1EBC820E9C2D9F913A66A82B /* AppState+Covers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1204558AB1253719C64A86E /* AppState+Covers.swift */; };
 		9AA4072E2BC6FA5464A36717 /* AppState+IPod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EBF6315DECA4941931211E0 /* AppState+IPod.swift */; };
 		8A4E5CBB00A200AE9BDAADFD /* AppState+Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */; };
 		71FCCF746D5EA26803A86D87 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */; };
@@ -17,6 +18,7 @@
 		21BF5FE52EAEB85906675302 /* AudioConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E12D6AD708F924DC42C7177 /* AudioConverter.swift */; };
 		D1D07618A84FA57336DAF956 /* AudioInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B764633A4FBCB07C7D048BD /* AudioInspector.swift */; };
 		7A46F342813E33D5CD1AD73A /* MP4Tagger.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */; };
+		6A823ED4A7DD2058346D4D05 /* TagCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E2590F8605EE4B3BF05F1EF /* TagCleaner.swift */; };
 		3D57926DC537E0D48BF87062 /* TagReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A023E4A891E152023F94F3 /* TagReader.swift */; };
 		5652417811817C575471E325 /* VideoConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5467FF2819164275012226EA /* VideoConverter.swift */; };
 		F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */; };
@@ -41,6 +43,7 @@
 
 /* Begin PBXFileReference section */
 		DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Compilations.swift"; sourceTree = "<group>"; };
+		B1204558AB1253719C64A86E /* AppState+Covers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Covers.swift"; sourceTree = "<group>"; };
 		3EBF6315DECA4941931211E0 /* AppState+IPod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+IPod.swift"; sourceTree = "<group>"; };
 		2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Import.swift"; sourceTree = "<group>"; };
 		C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
@@ -51,6 +54,7 @@
 		8E12D6AD708F924DC42C7177 /* AudioConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioConverter.swift"; sourceTree = "<group>"; };
 		6B764633A4FBCB07C7D048BD /* AudioInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioInspector.swift"; sourceTree = "<group>"; };
 		AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MP4Tagger.swift"; sourceTree = "<group>"; };
+		0E2590F8605EE4B3BF05F1EF /* TagCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TagCleaner.swift"; sourceTree = "<group>"; };
 		76A023E4A891E152023F94F3 /* TagReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TagReader.swift"; sourceTree = "<group>"; };
 		5467FF2819164275012226EA /* VideoConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoConverter.swift"; sourceTree = "<group>"; };
 		E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Fingerprinter.swift"; sourceTree = "<group>"; };
@@ -132,6 +136,7 @@
 			isa = PBXGroup;
 			children = (
 				DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */,
+				B1204558AB1253719C64A86E /* AppState+Covers.swift */,
 				3EBF6315DECA4941931211E0 /* AppState+IPod.swift */,
 				2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */,
 				C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */,
@@ -156,6 +161,7 @@
 				8E12D6AD708F924DC42C7177 /* AudioConverter.swift */,
 				6B764633A4FBCB07C7D048BD /* AudioInspector.swift */,
 				AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */,
+				0E2590F8605EE4B3BF05F1EF /* TagCleaner.swift */,
 				76A023E4A891E152023F94F3 /* TagReader.swift */,
 				5467FF2819164275012226EA /* VideoConverter.swift */,
 			);
@@ -291,6 +297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3436BAA4242736D5E3016BF4 /* AppState+Compilations.swift in Sources */,
+				1EBC820E9C2D9F913A66A82B /* AppState+Covers.swift in Sources */,
 				9AA4072E2BC6FA5464A36717 /* AppState+IPod.swift in Sources */,
 				8A4E5CBB00A200AE9BDAADFD /* AppState+Import.swift in Sources */,
 				71FCCF746D5EA26803A86D87 /* AppState.swift in Sources */,
@@ -301,6 +308,7 @@
 				21BF5FE52EAEB85906675302 /* AudioConverter.swift in Sources */,
 				D1D07618A84FA57336DAF956 /* AudioInspector.swift in Sources */,
 				7A46F342813E33D5CD1AD73A /* MP4Tagger.swift in Sources */,
+				6A823ED4A7DD2058346D4D05 /* TagCleaner.swift in Sources */,
 				3D57926DC537E0D48BF87062 /* TagReader.swift in Sources */,
 				5652417811817C575471E325 /* VideoConverter.swift in Sources */,
 				F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */,
