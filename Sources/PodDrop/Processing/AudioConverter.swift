@@ -61,11 +61,21 @@ enum AudioConverter {
                     outStatus.pointee = .endOfStream
                     return nil
                 }
+                // AVAudioFile кидає помилку (Foundation._GenericObjCError 0), якщо читати після кінця файлу,
+                // тому кінець перевіряємо самі і не просимо більше, ніж лишилось.
+                let remaining = inFile.length - inFile.framePosition
+                if remaining <= 0 {
+                    reachedEnd = true
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
                 do {
                     inBuffer.frameLength = 0
-                    try inFile.read(into: inBuffer, frameCount: inCapacity)
+                    try inFile.read(into: inBuffer, frameCount: AVAudioFrameCount(min(Int64(inCapacity), remaining)))
                 } catch {
-                    readError = error
+                    // У FLAC довжина буває оцінена неточно: помилка в останній секунді — це просто кінець файлу.
+                    let nearEnd = inFile.length - inFile.framePosition <= Int64(srcFormat.sampleRate)
+                    if !nearEnd { readError = error }
                     outStatus.pointee = .endOfStream
                     reachedEnd = true
                     return nil

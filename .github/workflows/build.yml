@@ -13,7 +13,7 @@ jobs:
       - name: Версія Swift
         run: swift --version
       - name: Тести чистки тегів
-        run: swift test --filter TagCleanerTests
+        run: swift test --filter 'TagCleanerTests|AudioConverterTests'
       - name: Живі тести MusicBrainz (не блокують збірку)
         continue-on-error: true
         run: swift test --filter MusicBrainzTests
