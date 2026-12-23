@@ -9,6 +9,7 @@ struct IPodView: View {
     @State private var newPlaylist = ""
     @State private var askingPlaylist = false
     @State private var confirmDelete: [String] = []
+    @State private var macDelete: [UUID] = []
     @State private var renaming: String?
     @State private var renameText = ""
 
@@ -39,6 +40,11 @@ struct IPodView: View {
             TextField("Назва", text: $renameText)
             Button("Готово") { if let old = renaming { let n = renameText; Task { await state.renameIPodPlaylist(old, to: n) } }; renaming = nil }
             Button("Скасувати", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog("Видалити з Мака \(macDelete.count) трек(ів)?", isPresented: Binding(get: { !macDelete.isEmpty }, set: { if !$0 { macDelete = [] } })) {
+            Button("Видалити", role: .destructive) { let ids = macDelete; macDelete = []; Task { await state.deleteFromMac(ids) } }
+        } message: {
+            Text("Трек зникне з бібліотеки «Музики», а готовий файл піде в Кошик, звідки його можна повернути.")
         }
         .confirmationDialog("Видалити з iPod \(confirmDelete.count) трек(ів)?", isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
             Button("Видалити з iPod", role: .destructive) {
@@ -145,6 +151,7 @@ struct IPodView: View {
                 ForEach(state.onlyMac) { rec in
                     TrackLine(rec: rec).contextMenu {
                         Button("Закинути на iPod") { state.enqueue([rec.id]) }
+                        Button("Видалити з Мака…", role: .destructive) { macDelete = [rec.id] }
                     }
                 }
             }

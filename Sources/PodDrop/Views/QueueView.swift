@@ -3,6 +3,9 @@ import SwiftUI
 struct QueueView: View {
     @EnvironmentObject var state: AppState
     @State private var selection = Set<UUID>()
+    @State private var confirmDelete: [UUID] = []
+
+    func targets(_ id: UUID) -> [UUID] { selection.contains(id) ? Array(selection) : [id] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,8 +32,10 @@ struct QueueView: View {
                 Section("У черзі (\(state.queued.count))") {
                     ForEach(state.queued) { rec in
                         TrackLine(rec: rec)
+                            .tag(rec.id)
                             .contextMenu {
                                 Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
+                                Button("Видалити з Мака…", role: .destructive) { confirmDelete = targets(rec.id) }
                                 Button("Прибрати з черги (лишити тільки на Маку)") {
                                     state.update(rec.id) { $0.location = .onlyMac }
                                     state.save()
@@ -42,15 +47,29 @@ struct QueueView: View {
                     Section("Тільки на Маку (\(state.onlyMac.count))") {
                         ForEach(state.onlyMac) { rec in
                             TrackLine(rec: rec)
+                                .tag(rec.id)
                                 .contextMenu {
-                                    Button("Поставити в чергу на iPod") { state.enqueue([rec.id]) }
+                                    Button("Поставити в чергу на iPod") { state.enqueue(targets(rec.id)) }
                                     Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
+                                    Divider()
+                                    Button("Видалити з Мака…", role: .destructive) { confirmDelete = targets(rec.id) }
                                 }
                         }
                     }
                 }
             }
             .listStyle(.inset(alternatesRowBackgrounds: true))
+            .onDeleteCommand { if !selection.isEmpty { confirmDelete = Array(selection) } }
+            .confirmationDialog("Видалити з Мака \(confirmDelete.count) трек(ів)?", isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
+                Button("Видалити", role: .destructive) {
+                    let ids = confirmDelete
+                    confirmDelete = []
+                    selection.subtract(ids)
+                    Task { await state.deleteFromMac(ids) }
+                }
+            } message: {
+                Text("Трек зникне з бібліотеки «Музики» і з черги, а готовий файл піде в Кошик, звідки його можна повернути. Файли, які ти кидав у програму, лишаться на місці.")
+            }
             .overlay {
                 if state.queued.isEmpty && state.onlyMac.isEmpty {
                     Text("Черга порожня").foregroundStyle(.secondary)

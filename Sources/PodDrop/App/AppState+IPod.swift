@@ -124,6 +124,33 @@ extension AppState {
         update(id) { $0.processedPath = nil }
     }
 
+    /// Видаляє треки, яких немає на iPod: прибирає з бібліотеки «Музики» і кладе готові файли в Кошик.
+    /// Файли, які ти кидав у програму, не чіпає. Треки, що вже на iPod, лишаються на iPod.
+    func deleteFromMac(_ ids: [UUID]) async {
+        var n = 0
+        busy = "Видаляю з Мака…"
+        for id in ids {
+            guard let rec = record(id), rec.location != .onIPod else { continue }
+            if let pid = rec.libraryPersistentID {
+                let musicCopy = await MusicBridge.libraryLocation(pid: pid)
+                do { try await MusicBridge.deleteFromLibrary(pid: pid) }
+                catch { log("«Музика» не видалила «\(rec.displayTitle)»: \(error.localizedDescription)", error: true) }
+                if let m = musicCopy, m != rec.processedPath, FileManager.default.fileExists(atPath: m) {
+                    try? FileManager.default.trashItem(at: URL(fileURLWithPath: m), resultingItemURL: nil)
+                }
+            }
+            if let p = rec.processedPath, FileManager.default.fileExists(atPath: p) {
+                try? FileManager.default.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil)
+            }
+            for ci in db.compilations.indices { db.compilations[ci].trackIDs.removeAll { $0 == id } }
+            db.tracks.removeAll { $0.id == id }
+            n += 1
+        }
+        busy = nil
+        save()
+        if n > 0 { log("Видалено з Мака: \(n) трек(ів). Файли в Кошику.") }
+    }
+
     func enqueue(_ ids: [UUID]) {
         for id in ids { update(id) { if $0.libraryPersistentID != nil { $0.location = .queued } } }
         save()
