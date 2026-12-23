@@ -151,6 +151,64 @@ extension AppState {
         if n > 0 { log("Видалено з Мака: \(n) трек(ів). Файли в Кошику.") }
     }
 
+    /// Прибрати з черги: трек лишається на Маку, на iPod не піде.
+    func moveToMacOnly(_ ids: [UUID]) {
+        for id in ids { update(id) { if $0.location == .queued { $0.location = .onlyMac } } }
+        save()
+    }
+
+    /// Зміна тегів для кількох треків одразу. Порожні поля не чіпаються.
+    func bulkEditTags(_ ids: [UUID], title: String, artist: String, album: String, albumArtist: String, year: String, genre: String, cover: Data?) {
+        for id in ids {
+            update(id) { r in
+                if ids.count == 1, !title.trimmed.isEmpty { r.tags.title = title.trimmed }
+                if !artist.trimmed.isEmpty { r.tags.artist = artist.trimmed }
+                if !album.trimmed.isEmpty { r.tags.album = album.trimmed }
+                if !albumArtist.trimmed.isEmpty { r.tags.albumArtist = albumArtist.trimmed }
+                if !year.trimmed.isEmpty { r.tags.year = year.trimmed }
+                if !genre.trimmed.isEmpty { r.tags.genre = genre.trimmed }
+            }
+        }
+        if let cover, let jpeg = ImageUtil.normalizedCover(cover, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)),
+           let path = ImageUtil.saveCover(jpeg, name: "bulk-\(UUID().uuidString)") {
+            for id in ids { update(id) { $0.coverFile = path } }
+        }
+        save()
+        log("Змінено теги: \(ids.count) трек(ів).")
+        Task {
+            busy = "Записую теги…"
+            for id in ids { await applyTags(id) }
+            busy = nil
+        }
+    }
+
+    /// Прибрати з iPod, але лишити на Маку (тільки для треків, чиї файли ще на Маку).
+    func removeFromIPodKeepMac(_ pids: [String]) async {
+        var moved = 0, skipped = 0
+        await iPodAction("Прибираю з iPod…") { [self] src in
+            for pid in pids {
+                guard let rec = db.tracks.first(where: { $0.iPodPersistentID == pid }),
+                      let p = rec.processedPath, FileManager.default.fileExists(atPath: p), rec.libraryPersistentID != nil else {
+                    skipped += 1; continue
+                }
+                try await MusicBridge.deleteFromIPod(pid: pid, source: src)
+                update(rec.id) { $0.iPodPersistentID = nil; $0.location = .onlyMac }
+                moved += 1
+            }
+        }
+        save()
+        if moved > 0 { log("Прибрано з iPod і лишено на Маку: \(moved).") }
+        if skipped > 0 { alert = "\(skipped) трек(ів) уже немає на Маку, тож їх не прибрано з iPod, щоб вони не зникли назовсім." }
+    }
+
+    /// Видалити зовсім: з iPod і з Мака (файли в Кошик).
+    func deleteEverywhere(_ pids: [String]) async {
+        let recIDs = pids.compactMap { pid in db.tracks.first { $0.iPodPersistentID == pid }?.id }
+        await deleteFromIPod(pids)
+        for id in recIDs { update(id) { $0.location = .onlyMac; $0.iPodPersistentID = nil } }
+        await deleteFromMac(recIDs)
+    }
+
     func enqueue(_ ids: [UUID]) {
         for id in ids { update(id) { if $0.libraryPersistentID != nil { $0.location = .queued } } }
         save()

@@ -46,6 +46,9 @@ struct ImportView: View {
                                     .onTapGesture(count: 2) { editing = EditTarget(group: group.id, item: item.id) }
                                     .contextMenu {
                                         Button("Змінити теги…") { editing = EditTarget(group: group.id, item: item.id) }
+                                        Button("Подробиці розпізнавання") {
+                                            state.alert = item.diag.isEmpty ? "Подробиць немає." : item.diag.joined(separator: "\n")
+                                        }
                                         Button("Вибрати обкладинку альбому…") {
                                             if let d = AppState.pickImage() { state.setImportCover(group: group.id, item: item.id, data: d) }
                                         }
@@ -197,6 +200,15 @@ struct ImportRow: View {
                 }
                 Text([item.tags.artist, item.tags.album, item.tags.year].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if item.kind == .music, item.status != .waiting, item.status != .analyzing {
+                    if let by = item.recognizedBy {
+                        Label("Впізнано \(by)\(item.tags.album.isEmpty ? "" : ": \(item.tags.album)")\(item.tags.year.isEmpty ? "" : ", \(item.tags.year)")", systemImage: "checkmark.seal.fill")
+                            .font(.caption).foregroundStyle(.green).lineLimit(1)
+                    } else {
+                        Label(item.recognitionNote ?? "Не впізнано.", systemImage: "questionmark.circle.fill")
+                            .font(.caption).foregroundStyle(.orange).lineLimit(2)
+                    }
+                }
                 if let w = item.qualityWarning {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -214,10 +226,7 @@ struct ImportRow: View {
                         .font(.caption2).foregroundStyle(.secondary)
                     Text(Fmt.duration(info.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                if let by = item.recognizedBy { Text("впізнано \(by)").font(.caption2).foregroundStyle(.green) }
-                else if let note = item.recognitionNote {
-                    Image(systemName: "info.circle").font(.caption2).foregroundStyle(.orange).help(note)
-                }
+
             }
             Picker("", selection: $item.kind) {
                 ForEach(MediaKind.allCases) { Text($0.title).tag($0) }

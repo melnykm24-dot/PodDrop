@@ -80,27 +80,41 @@ extension AppState {
                 item.tags = TagCleaner.clean(existing.tags, kind: item.kind)
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
+                if item.kind == .music {
+                    if !Fingerprinter.isAvailable { item.diag.append("Відбиток: модуль fpcalc не знайдено.") }
+                    else if key.isEmpty { item.diag.append("Відбиток: ключ AcoustID не вказано, розпізнавання лише за назвою.") }
+                    else if keyRejected { item.diag.append("Відбиток: ключ AcoustID не прийнято раніше, пропускаю.") }
+                }
                 if item.kind == .music, canFingerprint, !keyRejected {
                     switch await Fingerprinter.fingerprint(item.url) {
                     case .failure(let e):
                         item.recognitionNote = e.localizedDescription
+                        item.diag.append("Відбиток: \(e.localizedDescription)")
                         if !fpErrorShown { fpErrorShown = true; log(e.localizedDescription, error: true) }
                     case .success(let fp):
+                        item.diag.append("Відбиток: готово (\(fp.duration) с, \(fp.fingerprint.count) символів).")
                         do {
-                            let cands = try await AcoustID.lookup(fingerprint: fp.fingerprint, duration: fp.duration, key: key)
-                            if let best = cands.first {
+                            let res = try await AcoustID.lookupDetailed(fingerprint: fp.fingerprint, duration: fp.duration, key: key)
+                            if let best = res.candidates.first {
                                 item.recordingID = best.recordingID
-                                item.releaseCandidates = cands.filter { $0.recordingID == best.recordingID }.flatMap(\.releaseIDs)
+                                item.releaseCandidates = res.candidates.filter { $0.recordingID == best.recordingID }.flatMap(\.releaseIDs)
                                 item.recognizedBy = "за звуком"
+                                item.diag.append("AcoustID: знайдено запис (збіг \(Int(best.score * 100))%).")
                             } else {
-                                item.recognitionNote = "За звуком не знайдено, шукаю за назвою."
+                                let why = res.rawResults == 0 ? "у базі немає такого звуку"
+                                    : (res.withoutRecordings == res.rawResults ? "звук є, але не прив'язаний до жодного запису MusicBrainz"
+                                       : "найкращий збіг лише \(Int(res.bestScore * 100))%")
+                                item.recognitionNote = "За звуком не впізнано: \(why)."
+                                item.diag.append("AcoustID: результатів \(res.rawResults), \(why).")
                             }
                         } catch let e as AcoustID.APIError {
                             item.recognitionNote = e.localizedDescription
+                            item.diag.append("AcoustID: \(e.localizedDescription)")
                             if e.isKeyProblem { keyRejected = true; fail(e.localizedDescription) }
                             else { log(e.localizedDescription, error: true) }
                         } catch {
                             item.recognitionNote = "AcoustID недоступний: \(error.localizedDescription)"
+                            item.diag.append("AcoustID: немає зв'язку (\(error.localizedDescription)).")
                         }
                     }
                 }
@@ -108,34 +122,52 @@ extension AppState {
                 var searchTitle = item.tags.title
                 var searchArtist = item.tags.artist
                 var fpRecording: MusicBrainz.Recording?
-                if let rid = item.recordingID, let rec = try? await MusicBrainz.recording(rid) {
-                    // Звук упізнано: беремо точну назву й виконавця з бази, а не з файлу.
-                    fpRecording = rec
-                    searchTitle = rec.title
-                    searchArtist = TagCleaner.splitFeat(MusicBrainz.credit(rec.artistCredit)).0
+                if let rid = item.recordingID {
+                    do {
+                        let rec = try await MusicBrainz.recording(rid)
+                        // Звук упізнано: беремо точну назву й виконавця з бази, а не з файлу.
+                        fpRecording = rec
+                        searchTitle = rec.title
+                        searchArtist = TagCleaner.splitFeat(MusicBrainz.credit(rec.artistCredit)).0
+                        item.tags.title = rec.title
+                        item.tags.artist = MusicBrainz.credit(rec.artistCredit)
+                        item.diag.append("MusicBrainz: це «\(searchArtist) — \(searchTitle)».")
+                    } catch {
+                        item.diag.append("MusicBrainz: не вдалося прочитати запис (\(error.localizedDescription)).")
+                    }
                 }
                 // Один і той самий запис буває на десятках релізів (сингли, збірки, концерти).
                 // Шукаємо всі записи з цією назвою й виконавцем і беремо оригінальний студійний альбом.
                 var found = false
                 if item.kind == .music, !searchTitle.isEmpty, !searchArtist.isEmpty {
                     let variants = fpRecording == nil ? TagCleaner.searchVariants(searchTitle) : [searchTitle]
+                    var lastError: String?
                     for variant in variants {
-                        guard let recs = try? await MusicBrainz.searchRecording(title: variant, artist: searchArtist),
-                              let best = MusicBrainz.bestAlbumMatch(recs, title: variant, artist: searchArtist),
-                              !best.releaseIDs.isEmpty else { continue }
+                        let recs: [MusicBrainz.Recording]
+                        do { recs = try await MusicBrainz.searchRecording(title: variant, artist: searchArtist) }
+                        catch { lastError = error.localizedDescription; continue }
+                        guard let best = MusicBrainz.bestAlbumMatch(recs, title: variant, artist: searchArtist), !best.releaseIDs.isEmpty else { continue }
                         item.recordingID = best.recordingID
                         item.releaseCandidates = best.releaseIDs
                         item.releaseScores = best.scores
+                        item.bestGroupID = best.groupID
+                        item.matchedRecordingIDs = best.recordingIDs
                         if item.recognizedBy == nil { item.recognizedBy = "за назвою" }
                         item.recognitionNote = nil
+                        item.diag.append("Пошук альбому за «\(searchArtist) — \(variant)»: знайдено.")
                         found = true
                         break
                     }
+                    if !found { item.diag.append("Пошук альбому за назвою: нічого\(lastError.map { " (помилка: \($0))" } ?? "").") }
+                } else if item.kind == .music, item.recordingID == nil {
+                    item.diag.append("Пошук за назвою неможливий: немає назви або виконавця.")
                 }
                 // Пошук нічого не дав, але звук упізнано — беремо релізи самого запису.
                 if !found, let rec = fpRecording, let best = MusicBrainz.bestAlbumMatch([rec], title: rec.title, artist: "") {
                     item.releaseCandidates = best.releaseIDs
                     item.releaseScores = best.scores
+                    item.bestGroupID = best.groupID
+                    item.matchedRecordingIDs = best.recordingIDs
                 }
                 if item.kind == .music, item.recordingID == nil, item.recognitionNote == nil {
                     item.recognitionNote = item.tags.artist.isEmpty
@@ -161,7 +193,14 @@ extension AppState {
                     return ca != cb ? ca > cb : a.offset < b.offset
                 }.map(\.element)
                 var chosen: (MusicBrainz.Release, TrackTags)?
-                for rid in ranked.prefix(5) {
+                if let gid = item.bestGroupID {
+                    do {
+                        if let c = try await MusicBrainz.canonicalAlbumTrack(groupID: gid, recordingIDs: item.matchedRecordingIDs.union([item.recordingID!]), title: item.tags.title) {
+                            chosen = c
+                        }
+                    } catch { item.diag.append("Видання альбому: \(error.localizedDescription)") }
+                }
+                for rid in ranked.prefix(5) where chosen == nil {
                     guard let rel = try? await MusicBrainz.release(rid), let t = MusicBrainz.tags(for: item.recordingID!, in: rel) else { continue }
                     chosen = (rel, t)
                     break
@@ -173,6 +212,9 @@ extension AppState {
                     if !lyrics.isEmpty { item.tags.lyrics = lyrics }
                     item.releaseID = rel.id
                     item.releaseGroupID = rel.releaseGroup?.id
+                    item.diag.append("Альбом: «\(t.album)», \(t.year), трек \(t.trackNumber) з \(t.trackCount).")
+                } else {
+                    item.diag.append("Альбом: не вдалося прочитати жоден реліз.")
                 }
                 groups[gi].items[ii] = item
             }
@@ -226,6 +268,11 @@ extension AppState {
                 if Pref.d.bool(forKey: Pref.gaplessAll) { item.tags.gapless = true }
                 if case .problem = item.status {} else { item.status = .ready }
                 groups[gi].items[ii] = item
+            }
+
+            for ii in pending where groups[gi].items[ii].kind == .music && groups[gi].items[ii].recognizedBy == nil {
+                let it = groups[gi].items[ii]
+                log("Не впізнано «\(it.url.lastPathComponent)»: " + it.diag.joined(separator: " "), error: true)
             }
 
             // 5. Куди піде група.

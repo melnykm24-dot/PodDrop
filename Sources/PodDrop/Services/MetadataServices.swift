@@ -31,7 +31,13 @@ enum AcoustID {
         let error: E?
     }
 
+    struct LookupResult { var candidates: [Candidate]; var rawResults: Int; var bestScore: Double; var withoutRecordings: Int }
+
     static func lookup(fingerprint: String, duration: Int, key: String) async throws -> [Candidate] {
+        try await lookupDetailed(fingerprint: fingerprint, duration: duration, key: key).candidates
+    }
+
+    static func lookupDetailed(fingerprint: String, duration: Int, key: String) async throws -> LookupResult {
         // Відбиток довгий, тому надсилаємо POST, як радить AcoustID.
         var comps = URLComponents()
         comps.queryItems = [
@@ -45,14 +51,19 @@ enum AcoustID {
             throw APIError(message: e.error?.message ?? "невідома помилка", code: e.error?.code ?? 0)
         }
         guard let r = try? JSONDecoder().decode(Response.self, from: data) else { throw HTTPError.badData }
-        guard r.status == "ok" else { return [] }
+        guard r.status == "ok" else { return LookupResult(candidates: [], rawResults: 0, bestScore: 0, withoutRecordings: 0) }
         var out: [Candidate] = []
-        for res in r.results ?? [] where res.score >= 0.5 {
-            for rec in res.recordings ?? [] {
+        var noRec = 0
+        for res in r.results ?? [] {
+            let recs = res.recordings ?? []
+            if recs.isEmpty { noRec += 1 }
+            guard res.score >= 0.4 else { continue }
+            for rec in recs {
                 out.append(Candidate(recordingID: rec.id, score: res.score, releaseIDs: (rec.releases ?? []).map(\.id)))
             }
         }
-        return out.sorted { $0.score > $1.score }
+        let best = (r.results ?? []).map(\.score).max() ?? 0
+        return LookupResult(candidates: out.sorted { $0.score > $1.score }, rawResults: r.results?.count ?? 0, bestScore: best, withoutRecordings: noRec)
     }
 }
 
@@ -119,7 +130,7 @@ enum MusicBrainz {
 
     /// Серед знайдених записів вибирає той, що є на оригінальному студійному альбомі.
     /// Повертає ID запису і релізи, найкращий першим.
-    static func bestAlbumMatch(_ recs: [Recording], title: String, artist: String) -> (recordingID: String, releaseIDs: [String], scores: [String: Int])? {
+    static func bestAlbumMatch(_ recs: [Recording], title: String, artist: String) -> (recordingID: String, releaseIDs: [String], scores: [String: Int], groupID: String?, recordingIDs: Set<String>)? {
         let tKey = title.normalizedKey, aKey = artist.normalizedKey
         func artistOK(_ r: Recording) -> Bool {
             let ra = credit(r.artistCredit).normalizedKey
@@ -131,7 +142,7 @@ enum MusicBrainz {
         if pool.isEmpty { pool = recs.filter { ($0.score ?? 0) >= 95 } }
         var all: [(rec: String, stub: ReleaseStub, score: Int)] = []
         for r in pool { for st in r.releases ?? [] { all.append((r.id, st, stubScore(st))) } }
-        guard !all.isEmpty else { return pool.first.map { ($0.id, [], [:]) } }
+        guard !all.isEmpty else { return pool.first.map { ($0.id, [], [:], nil, Set(pool.map(\.id))) } }
         // Серед найкращих за типом перемагає найраніший: оригінальний «Bad» 1987, а не «Bad 25» 2012.
         func date(_ s: ReleaseStub) -> String { (s.date?.isEmpty == false) ? s.date! : "9999" }
         let top = all.map(\.score).max() ?? 0
@@ -146,7 +157,7 @@ enum MusicBrainz {
         var ids: [String] = []
         var scores: [String: Int] = [:]
         for x in all where x.rec == best.rec && !ids.contains(x.stub.id) { ids.append(x.stub.id); scores[x.stub.id] = x.score }
-        return (best.rec, ids, scores)
+        return (best.rec, ids, scores, best.stub.releaseGroup?.id, Set(pool.map(\.id)))
     }
 
     struct Track: Decodable {
@@ -188,6 +199,31 @@ enum MusicBrainz {
         return r
     }
 
+    private struct Browse: Decodable { let releases: [Release] }
+
+    /// Найраніше офіційне видання альбому (групи релізів), на якому є ця пісня.
+    /// Так «Smooth Criminal» дає оригінальний «Bad» 1987, а не перевидання «Bad 25».
+    static func canonicalAlbumTrack(groupID: String, recordingIDs: Set<String>, title: String) async throws -> (Release, TrackTags)? {
+        let url = URL.build(base + "release", ["release-group": groupID, "inc": "recordings artist-credits release-groups genres media",
+                                               "status": "official", "limit": "50", "fmt": "json"])
+        let list = try await HTTP.shared.json(Browse.self, url, minInterval: 1.05).releases
+        func date(_ r: Release) -> String { (r.date?.isEmpty == false) ? r.date! : "9999" }
+        let sorted = list.sorted { a, b in
+            if date(a) != date(b) { return date(a) < date(b) }
+            let ta = a.title.count, tb = b.title.count
+            return ta < tb
+        }
+        let tKey = title.normalizedKey
+        for rel in sorted {
+            for medium in rel.media ?? [] {
+                for track in medium.tracks ?? [] where recordingIDs.contains(track.recording.id) || track.title.normalizedKey == tKey || track.recording.title.normalizedKey == tKey {
+                    if let t = tags(for: track.recording.id, in: rel) { return (rel, t) }
+                }
+            }
+        }
+        return nil
+    }
+
     /// Запис за ID разом з усіма релізами (коли AcoustID не дав список релізів).
     static func recording(_ id: String) async throws -> Recording {
         let url = URL.build(base + "recording/\(id)", ["inc": "releases release-groups artist-credits", "fmt": "json"])
@@ -198,7 +234,7 @@ enum MusicBrainz {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "\"", with: "") }
         var q = "recording:\"\(esc(title))\""
         if !artist.isEmpty { q += " AND artist:\"\(esc(artist))\"" }
-        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "25"])
+        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "100"])
         return try await HTTP.shared.json(SearchResult.self, url, minInterval: 1.05).recordings ?? []
     }
 

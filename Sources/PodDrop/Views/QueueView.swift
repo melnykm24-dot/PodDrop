@@ -4,8 +4,11 @@ struct QueueView: View {
     @EnvironmentObject var state: AppState
     @State private var selection = Set<UUID>()
     @State private var confirmDelete: [UUID] = []
+    @State private var bulkEdit: [UUID] = []
 
     func targets(_ id: UUID) -> [UUID] { selection.contains(id) ? Array(selection) : [id] }
+    var selectedQueued: [UUID] { selection.filter { state.record($0)?.location == .queued } }
+    var selectedMac: [UUID] { selection.filter { state.record($0)?.location == .onlyMac } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -28,18 +31,36 @@ struct QueueView: View {
 
             SpaceMeter(adding: state.queuedSize).padding(.horizontal, 16).padding(.bottom, 10)
 
+            // Дії з вибраними треками (вибір: ⌘-клік, ⇧-клік, ⌘A).
+            HStack(spacing: 8) {
+                Text(selection.isEmpty ? "Вибери треки (⌘ або ⇧ + клік, ⌘A — усі)" : "Вибрано: \(selection.count)")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Вибрати всі") { selection = Set(state.queued.map(\.id) + state.onlyMac.map(\.id)) }
+                    .disabled(state.queued.isEmpty && state.onlyMac.isEmpty)
+                Button { state.moveToMacOnly(selectedQueued); selection.subtract(selectedQueued) } label: { Label("Прибрати з черги", systemImage: "tray.and.arrow.up") }
+                    .disabled(selectedQueued.isEmpty).help("Лишити тільки на Маку, на iPod не закидати")
+                Button { state.enqueue(selectedMac) } label: { Label("У чергу", systemImage: "tray.and.arrow.down") }
+                    .disabled(selectedMac.isEmpty)
+                Button { bulkEdit = Array(selection) } label: { Label("Змінити теги…", systemImage: "pencil") }
+                    .disabled(selection.isEmpty)
+                Button(role: .destructive) { confirmDelete = Array(selection) } label: { Label("Видалити зовсім", systemImage: "trash") }
+                    .disabled(selection.isEmpty)
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 16).padding(.bottom, 8)
+
             List(selection: $selection) {
                 Section("У черзі (\(state.queued.count))") {
                     ForEach(state.queued) { rec in
                         TrackLine(rec: rec)
                             .tag(rec.id)
                             .contextMenu {
-                                Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
-                                Button("Видалити з Мака…", role: .destructive) { confirmDelete = targets(rec.id) }
-                                Button("Прибрати з черги (лишити тільки на Маку)") {
-                                    state.update(rec.id) { $0.location = .onlyMac }
-                                    state.save()
-                                }
+                                Button("Прибрати з черги (лишити тільки на Маку)") { state.moveToMacOnly(targets(rec.id)) }
+                                Button("Змінити теги…") { bulkEdit = targets(rec.id) }
+                                Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: targets(rec.id)) }
+                                Divider()
+                                Button("Видалити зовсім…", role: .destructive) { confirmDelete = targets(rec.id) }
                             }
                     }
                 }
@@ -50,9 +71,10 @@ struct QueueView: View {
                                 .tag(rec.id)
                                 .contextMenu {
                                     Button("Поставити в чергу на iPod") { state.enqueue(targets(rec.id)) }
-                                    Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: [rec.id]) }
+                                    Button("Змінити теги…") { bulkEdit = targets(rec.id) }
+                                    Button("Змінити обкладинку альбому…") { state.chooseAlbumCover(for: targets(rec.id)) }
                                     Divider()
-                                    Button("Видалити з Мака…", role: .destructive) { confirmDelete = targets(rec.id) }
+                                    Button("Видалити зовсім…", role: .destructive) { confirmDelete = targets(rec.id) }
                                 }
                         }
                     }
@@ -60,7 +82,7 @@ struct QueueView: View {
             }
             .listStyle(.inset(alternatesRowBackgrounds: true))
             .onDeleteCommand { if !selection.isEmpty { confirmDelete = Array(selection) } }
-            .confirmationDialog("Видалити з Мака \(confirmDelete.count) трек(ів)?", isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
+            .confirmationDialog("Видалити зовсім \(confirmDelete.count) трек(ів)?", isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
                 Button("Видалити", role: .destructive) {
                     let ids = confirmDelete
                     confirmDelete = []
@@ -68,13 +90,16 @@ struct QueueView: View {
                     Task { await state.deleteFromMac(ids) }
                 }
             } message: {
-                Text("Трек зникне з бібліотеки «Музики» і з черги, а готовий файл піде в Кошик, звідки його можна повернути. Файли, які ти кидав у програму, лишаться на місці.")
+                Text("Треки зникнуть з черги і з бібліотеки «Музики», а готові файли підуть у Кошик, звідки їх можна повернути. Файли, які ти кидав у програму, лишаться на місці.")
             }
             .overlay {
                 if state.queued.isEmpty && state.onlyMac.isEmpty {
                     Text("Черга порожня").foregroundStyle(.secondary)
                 }
             }
+        }
+        .sheet(isPresented: Binding(get: { !bulkEdit.isEmpty }, set: { if !$0 { bulkEdit = [] } })) {
+            BulkTagEditor(ids: bulkEdit)
         }
     }
 }
@@ -97,6 +122,66 @@ struct TrackLine: View {
             if rec.kind != .music { Text(rec.kind.title).font(.caption2).foregroundStyle(.secondary) }
             Text(Fmt.bytes(rec.fileSize)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             LocationBadge(location: rec.location)
+        }
+    }
+}
+
+/// Зміна тегів одразу для кількох треків. Поля, які лишаєш порожніми, не змінюються.
+struct BulkTagEditor: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    let ids: [UUID]
+    @State private var title = ""
+    @State private var artist = ""
+    @State private var album = ""
+    @State private var albumArtist = ""
+    @State private var year = ""
+    @State private var genre = ""
+    @State private var cover: Data?
+
+    var single: TrackRecord? { ids.count == 1 ? state.record(ids[0]) : nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(ids.count == 1 ? "Теги треку" : "Теги для \(ids.count) треків").font(.headline)
+            if ids.count > 1 {
+                Text("Заповни тільки те, що треба змінити. Порожні поля лишаться як є.").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 6) {
+                    CoverView(path: single?.coverFile, data: cover, size: 120, corner: 6)
+                        .onTapGesture { if let d = AppState.pickImage() { cover = d } }
+                        .onDrop(of: ImageDrop.types, isTargeted: nil) { p in ImageDrop.load(p) { cover = $0 }; return true }
+                    Button("Обкладинка…") { if let d = AppState.pickImage() { cover = d } }
+                }
+                Form {
+                    if ids.count == 1 { TextField("Назва", text: $title) }
+                    TextField("Виконавець", text: $artist)
+                    TextField("Альбом", text: $album)
+                    TextField("Виконавець альбому", text: $albumArtist)
+                    TextField("Рік", text: $year)
+                    TextField("Жанр", text: $genre)
+                }
+            }
+            Text("Зміни запишуться у файли, у «Музику» і на iPod (якщо iPod не підключений — при наступному підключенні).")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Скасувати") { dismiss() }
+                Button("Зберегти") {
+                    state.bulkEditTags(ids, title: title, artist: artist, album: album, albumArtist: albumArtist, year: year, genre: genre, cover: cover)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+        .onAppear {
+            if let r = single {
+                title = r.tags.title; artist = r.tags.artist; album = r.tags.album
+                albumArtist = r.tags.albumArtist; year = r.tags.year; genre = r.tags.genre
+            }
         }
     }
 }

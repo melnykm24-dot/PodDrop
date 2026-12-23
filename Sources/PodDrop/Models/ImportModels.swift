@@ -16,6 +16,9 @@ struct ImportItem: Identifiable {
     var releaseGroupID: String?
     var releaseCandidates: [String] = []
     var releaseScores: [String: Int] = [:]   // якість релізу: студійний альбом вище за сингл і збірку
+    var bestGroupID: String?                 // найкраща група релізів (альбом)
+    var matchedRecordingIDs: Set<String> = []
+    var diag: [String] = []                  // подробиці розпізнавання (видно в меню треку)
     var recognizedBy: String?          // «за звуком», «за назвою», nil
     var recognitionNote: String?       // чому не впізнано (показується під треком)
     var status: ImportItemStatus = .waiting

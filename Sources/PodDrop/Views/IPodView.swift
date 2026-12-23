@@ -10,6 +10,7 @@ struct IPodView: View {
     @State private var askingPlaylist = false
     @State private var confirmDelete: [String] = []
     @State private var macDelete: [UUID] = []
+    @State private var macSelection = Set<UUID>()
     @State private var renaming: String?
     @State private var renameText = ""
 
@@ -42,7 +43,7 @@ struct IPodView: View {
             Button("Скасувати", role: .cancel) { renaming = nil }
         }
         .confirmationDialog("Видалити з Мака \(macDelete.count) трек(ів)?", isPresented: Binding(get: { !macDelete.isEmpty }, set: { if !$0 { macDelete = [] } })) {
-            Button("Видалити", role: .destructive) { let ids = macDelete; macDelete = []; Task { await state.deleteFromMac(ids) } }
+            Button("Видалити", role: .destructive) { let ids = macDelete; macDelete = []; macSelection.subtract(ids); Task { await state.deleteFromMac(ids) } }
         } message: {
             Text("Трек зникне з бібліотеки «Музики», а готовий файл піде в Кошик, звідки його можна повернути.")
         }
@@ -51,6 +52,11 @@ struct IPodView: View {
                 let ids = confirmDelete
                 confirmDelete = []
                 Task { await state.deleteFromIPod(ids) }
+            }
+            Button("Видалити зовсім (і з Мака)", role: .destructive) {
+                let ids = confirmDelete
+                confirmDelete = []
+                Task { await state.deleteEverywhere(ids) }
             }
         } message: {
             Text("Якщо файлів уже немає на Маку, ці треки зникнуть назовсім.")
@@ -147,17 +153,23 @@ struct IPodView: View {
 
     @ViewBuilder var content: some View {
         if scope == .onlyMac {
-            List {
+            List(selection: $macSelection) {
                 ForEach(state.onlyMac) { rec in
-                    TrackLine(rec: rec).contextMenu {
-                        Button("Закинути на iPod") { state.enqueue([rec.id]) }
-                        Button("Видалити з Мака…", role: .destructive) { macDelete = [rec.id] }
+                    TrackLine(rec: rec).tag(rec.id).contextMenu {
+                        let ids = macSelection.contains(rec.id) ? Array(macSelection) : [rec.id]
+                        Button("Закинути на iPod") { state.enqueue(ids) }
+                        Button("Видалити зовсім…", role: .destructive) { macDelete = ids }
                     }
                 }
             }
+            .onDeleteCommand { if !macSelection.isEmpty { macDelete = Array(macSelection) } }
             .overlay { if state.onlyMac.isEmpty { Text("Усе, що є на Маку, вже на iPod").foregroundStyle(.secondary) } }
             HStack {
                 Spacer()
+                if !macSelection.isEmpty {
+                    Button("Закинути вибрані (\(macSelection.count))") { state.enqueue(Array(macSelection)) }
+                    Button("Видалити вибрані…", role: .destructive) { macDelete = Array(macSelection) }
+                }
                 Button("Закинути все на iPod") { state.enqueue(state.onlyMac.map(\.id)) }
                     .disabled(state.onlyMac.isEmpty)
             }
@@ -206,6 +218,8 @@ struct IPodView: View {
         }
         .disabled(!canEdit)
         Divider()
+        Button("Прибрати з iPod, лишити на Маку") { Task { await state.removeFromIPodKeepMac(ids) } }
+            .disabled(!canEdit)
         Button("Видалити з iPod…", role: .destructive) { confirmDelete = ids }
             .disabled(!canEdit)
     }
