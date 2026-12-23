@@ -214,10 +214,30 @@ enum MusicBrainz {
 
 enum CoverArt {
     /// Шукає велику обкладинку: Cover Art Archive (MusicBrainz), потім iTunes Search.
-    static func find(releaseID: String?, releaseGroupID: String?, artist: String, album: String) async -> Data? {
-        if let id = releaseID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release/\(id)/front-1200")!) { return d }
-        if let id = releaseGroupID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release-group/\(id)/front-1200")!) { return d }
-        return await iTunes(artist: artist, album: album)
+    static func find(releaseID: String?, releaseGroupID: String?, artist: String, album: String, title: String = "") async -> Data? {
+        if let id = releaseID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release/\(id)/front-1200")!), ImageUtil.pixelSize(d) != nil { return d }
+        if let id = releaseGroupID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release-group/\(id)/front-1200")!), ImageUtil.pixelSize(d) != nil { return d }
+        let plainAlbum = album.replacingOccurrences(of: " - Single", with: "")
+        if !album.hasSuffix(" - Single"), let d = await iTunes(artist: artist, album: plainAlbum) { return d }
+        if !title.isEmpty, let d = await iTunesSong(artist: artist, title: title) { return d }
+        return await iTunes(artist: artist, album: plainAlbum)
+    }
+
+    /// Обкладинка альбому, на якому є ця пісня (пошук пісні в iTunes).
+    static func iTunesSong(artist: String, title: String) async -> Data? {
+        struct R: Decodable { struct Item: Decodable { let artworkUrl100: String?; let trackName: String?; let artistName: String?; let collectionName: String? }; let results: [Item] }
+        let clean = title.replacingOccurrences(of: #"\s*\(feat\..*\)$"#, with: "", options: .regularExpression)
+        let url = URL.build("https://itunes.apple.com/search", ["term": "\(artist) \(clean)", "entity": "song", "limit": "15"])
+        guard let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.5) else { return nil }
+        let t = clean.normalizedKey, a = artist.normalizedKey
+        let matches = r.results.filter { ($0.trackName ?? "").normalizedKey.hasPrefix(t) && (($0.artistName ?? "").normalizedKey.contains(a) || a.contains(($0.artistName ?? "").normalizedKey)) }
+        // Перевага звичайному альбому, а не збірці хітів чи синглу.
+        let pick = matches.first { c in
+            let n = (c.collectionName ?? "").lowercased()
+            return !n.contains("greatest") && !n.contains("best of") && !n.contains("hits") && !n.contains("single") && !n.contains("essential")
+        } ?? matches.first
+        guard let art = pick?.artworkUrl100, let big = URL(string: art.replacingOccurrences(of: "100x100bb", with: "1200x1200bb")) else { return nil }
+        return try? await HTTP.shared.data(big)
     }
 
     static func iTunes(artist: String, album: String) async -> Data? {

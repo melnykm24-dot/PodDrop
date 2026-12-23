@@ -75,6 +75,7 @@ struct ContentView: View {
                 if let snap = state.db.lastSnapshot {
                     Text("вільно \(Fmt.bytes(snap.freeSpace))").font(.caption2).foregroundStyle(.secondary)
                 }
+                Text("PodDrop, \(AppState.versionString)").font(.caption2).foregroundStyle(.tertiary)
             }
             Spacer()
         }

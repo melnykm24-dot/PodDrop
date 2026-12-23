@@ -109,13 +109,17 @@ extension AppState {
                    let best = MusicBrainz.bestAlbumMatch([rec], title: rec.title, artist: MusicBrainz.credit(rec.artistCredit)) {
                     item.releaseCandidates = best.releaseIDs
                 }
-                if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty,
-                   let recs = try? await MusicBrainz.searchRecording(title: item.tags.title, artist: item.tags.artist),
-                   let best = MusicBrainz.bestAlbumMatch(recs, title: item.tags.title, artist: item.tags.artist) {
-                    item.recordingID = best.recordingID
-                    item.releaseCandidates = best.releaseIDs
-                    item.recognizedBy = "за назвою"
-                    item.recognitionNote = nil
+                if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty {
+                    // Пробуємо повну назву, потім коротші варіанти («Smooth Criminal THIS IS IT» → «Smooth Criminal»).
+                    for variant in TagCleaner.searchVariants(item.tags.title) {
+                        guard let recs = try? await MusicBrainz.searchRecording(title: variant, artist: item.tags.artist),
+                              let best = MusicBrainz.bestAlbumMatch(recs, title: variant, artist: item.tags.artist) else { continue }
+                        item.recordingID = best.recordingID
+                        item.releaseCandidates = best.releaseIDs
+                        item.recognizedBy = "за назвою"
+                        item.recognitionNote = nil
+                        break
+                    }
                 }
                 if item.kind == .music, item.recordingID == nil, item.recognitionNote == nil {
                     item.recognitionNote = item.tags.artist.isEmpty
@@ -191,7 +195,7 @@ extension AppState {
                         item.cover = cached
                     } else if let found = await CoverArt.find(releaseID: item.releaseID, releaseGroupID: item.releaseGroupID,
                                                                artist: item.tags.albumArtist.isEmpty ? item.tags.artist : item.tags.albumArtist,
-                                                               album: item.tags.album) {
+                                                               album: item.tags.album, title: item.tags.title) {
                         let newSize = ImageUtil.pixelSize(found)
                         if (newSize?.width ?? 0) > (existingSize?.width ?? 0) { item.cover = found }
                         coverCache[albumKey] = item.cover
@@ -340,8 +344,11 @@ extension AppState {
         // Додаємо в «Музику». Для mp3 та інших не-MP4 теги й обкладинку ставить сама «Музика».
         let pid = try await MusicBridge.addToLibrary(path: outURL.path)
         rec.libraryPersistentID = pid
-        if !isMP4 || item.kind != .music {
-            try? await MusicBridge.setTags(tags, kind: item.kind, pid: pid, onIPod: nil, coverPath: isMP4 ? nil : rec.coverFile)
+        // Теги ставимо і в «Музиці», щоб її база точно збігалася з почищеними тегами.
+        do {
+            try await MusicBridge.setTags(tags, kind: item.kind, pid: pid, onIPod: nil, coverPath: rec.coverFile)
+        } catch {
+            log("«Музика» не прийняла теги для «\(tags.title)»: \(error.localizedDescription)", error: true)
         }
         rec.location = .queued
         return rec

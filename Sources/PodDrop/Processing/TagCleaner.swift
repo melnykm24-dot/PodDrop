@@ -56,11 +56,13 @@ enum TagCleaner {
         // Номер треку на початку: «01 », «01. », «01 - », «1-».
         x = x.replacingOccurrences(of: #"^\d{1,3}\s*[\.\-–_)]\s*|^\d{2}\s+"#, with: "", options: .regularExpression)
         x = stripTrailingBrackets(x)
+        x = stripTrailingCapsLabel(x)
         // Повторюємо: після зняття дужок може відкритися ще сміття.
         for _ in 0..<3 {
             let before = x
             x = x.replacingOccurrences(of: junkTail, with: "", options: .regularExpression)
             x = stripTrailingBrackets(x)
+            x = stripTrailingCapsLabel(x)
             x = tidy(x)
             if x == before { break }
         }
@@ -112,6 +114,53 @@ enum TagCleaner {
         x = x.replacingOccurrences(of: #"(?i)\s*[\(\[][^\)\]]*(official|video|lyric|audio|visuali[sz]er|\bhd\b|\bhq\b|4k|1080p|kbps|кліп|клип)[^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
         x = x.replacingOccurrences(of: #"\s*\[[A-Za-z0-9_-]{11}\]"#, with: "", options: .regularExpression)
         return x.trimmed
+    }
+
+    /// «Smooth Criminal - THIS IS IT» / «Smooth Criminal THIS IS IT» → «Smooth Criminal».
+    /// Хвіст ВЕЛИКИМИ літерами (назва фільму, джерело, підпис) знімаємо, якщо основна назва написана звичайно.
+    static func stripTrailingCapsLabel(_ s: String) -> String {
+        func isCapsWord(_ w: Substring) -> Bool {
+            let letters = w.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+            guard letters.count >= 2 else { return false }
+            let str = String(String.UnicodeScalarView(letters))
+            return str == str.uppercased() && str != str.lowercased()
+        }
+        func hasLower(_ t: String) -> Bool { t.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) } }
+        // 1) Окремий сегмент після « - », « | », « / », « : ».
+        for sep in [" - ", " – ", " — ", " | ", " / ", ": "] {
+            if let r = s.range(of: sep, options: .backwards) {
+                let head = String(s[..<r.lowerBound]).trimmed, tail = s[r.upperBound...]
+                let words = tail.split(separator: " ")
+                if !head.isEmpty, hasLower(head), !words.isEmpty, words.allSatisfy({ isCapsWord($0) || $0.allSatisfy(\.isNumber) }) {
+                    return head
+                }
+            }
+        }
+        // 2) Два і більше слів ВЕЛИКИМИ в кінці без роздільника.
+        var words = s.split(separator: " ")
+        var run = 0
+        while run < words.count, isCapsWord(words[words.count - 1 - run]) { run += 1 }
+        if run >= 2, run < words.count {
+            words.removeLast(run)
+            let head = words.joined(separator: " ")
+            if hasLower(head) { return head }
+        }
+        return s
+    }
+
+    /// Варіанти назви для пошуку: повна, без хвоста після « - », без слів ВЕЛИКИМИ, перші слова.
+    static func searchVariants(_ title: String) -> [String] {
+        var out: [String] = [title]
+        func add(_ s: String) { let t = tidy(s); if !t.isEmpty, !out.contains(t) { out.append(t) } }
+        for sep in [" - ", " – ", " — ", " | ", " / ", ": "] {
+            if let r = title.range(of: sep) { add(String(title[..<r.lowerBound])) }
+        }
+        add(stripTrailingCapsLabel(title))
+        add(title.replacingOccurrences(of: #"\s*\(feat\..*\)$"#, with: "", options: .regularExpression))
+        let words = title.split(separator: " ")
+        if words.count > 3 { add(words.prefix(3).joined(separator: " ")) }
+        if words.count > 2 { add(words.prefix(2).joined(separator: " ")) }
+        return out
     }
 
     static func splitArtistTitle(_ s: String) -> (String, String)? {

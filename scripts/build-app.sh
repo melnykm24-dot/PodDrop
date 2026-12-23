@@ -18,6 +18,9 @@ echo "==> Збираю PodDrop.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/PodDrop" "$APP/Contents/MacOS/PodDrop"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" "$APP/Contents/Info.plist"
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 bash scripts/fetch-fpcalc.sh "$APP/Contents/Resources"

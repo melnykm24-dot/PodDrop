@@ -12,6 +12,11 @@ let package = Package(
         .executableTarget(
             name: "PodDrop",
             path: "Sources/PodDrop"
+        ),
+        .testTarget(
+            name: "PodDropTests",
+            dependencies: ["PodDrop"],
+            path: "Tests/PodDropTests"
         )
     ]
 )

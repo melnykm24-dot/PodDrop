@@ -54,7 +54,14 @@ final class AppState: ObservableObject {
         Paths.cleanTemp()
     }
 
+    static var versionString: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "версія \(v), збірка \(b)"
+    }
+
     func start() {
+        log("PodDrop запущено (\(Self.versionString)).")
         monitor = IPodMonitor { [weak self] name in
             Task { @MainActor in await self?.iPodChanged(name) }
         }
