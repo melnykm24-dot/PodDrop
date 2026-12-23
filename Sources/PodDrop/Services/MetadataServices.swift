@@ -168,8 +168,8 @@ enum MusicBrainz {
         let artistCredit: [ArtistCredit]?
         enum CodingKeys: String, CodingKey { case position, title, recording; case artistCredit = "artist-credit" }
     }
-    struct Medium: Decodable { let position: Int; let trackCount: Int; let tracks: [Track]?
-        enum CodingKeys: String, CodingKey { case position, tracks; case trackCount = "track-count" } }
+    struct Medium: Decodable { let position: Int; let trackCount: Int; let tracks: [Track]?; let format: String?
+        enum CodingKeys: String, CodingKey { case position, tracks, format; case trackCount = "track-count" } }
     struct Release: Decodable {
         let id: String
         let title: String
@@ -201,6 +201,32 @@ enum MusicBrainz {
     }
 
     private struct Browse: Decodable { let releases: [Release] }
+
+    /// Як у Picard: для знайдених записів беремо ПОВНИЙ список релізів (пошук показує не всі),
+    /// і вибираємо групу релізів: офіційний студійний альбом, найраніший перший випуск.
+    static func bestReleaseGroup(recordingIDs: [String]) async -> String? {
+        var best: (group: String, score: Int, date: String)?
+        func stub(_ r: Release) -> ReleaseStub {
+            ReleaseStub(id: r.id, title: r.title, status: r.status, date: r.date, releaseGroup: r.releaseGroup,
+                        media: r.media?.map { StubMedium(format: $0.format, trackCount: $0.trackCount) })
+        }
+        for rid in recordingIDs.prefix(3) {
+            let url = URL.build(base + "release", ["recording": rid, "inc": "release-groups media", "limit": "100", "fmt": "json"])
+            guard let list = try? await HTTP.shared.json(Browse.self, url, minInterval: 1.05).releases else { continue }
+            for r in list {
+                guard let g = r.releaseGroup?.id else { continue }
+                let sc = stubScore(stub(r))
+                let first = r.releaseGroup?.firstReleaseDate ?? ""
+                let d = !first.isEmpty ? first : ((r.date?.isEmpty == false) ? r.date! : "9999")
+                if let b = best {
+                    let inTier = sc >= b.score - 4, bInTier = b.score >= sc - 4
+                    if inTier && bInTier { if d < b.date { best = (g, max(sc, b.score), d) } }
+                    else if sc > b.score { best = (g, sc, d) }
+                } else { best = (g, sc, d) }
+            }
+        }
+        return best?.group
+    }
 
     /// Найраніше офіційне видання альбому (групи релізів), на якому є ця пісня.
     /// Так «Smooth Criminal» дає оригінальний «Bad» 1987, а не перевидання «Bad 25».

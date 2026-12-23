@@ -193,6 +193,9 @@ extension AppState {
                     return ca != cb ? ca > cb : a.offset < b.offset
                 }.map(\.element)
                 var chosen: (MusicBrainz.Release, TrackTags)?
+                // Повний список релізів цих записів — точніший вибір альбому.
+                let recIDs = [item.recordingID!] + item.matchedRecordingIDs.filter { $0 != item.recordingID! }.sorted()
+                if let g = await MusicBrainz.bestReleaseGroup(recordingIDs: recIDs) { item.bestGroupID = g }
                 if let gid = item.bestGroupID {
                     do {
                         if let c = try await MusicBrainz.canonicalAlbumTrack(groupID: gid, recordingIDs: item.matchedRecordingIDs.union([item.recordingID!]), title: item.tags.title) {

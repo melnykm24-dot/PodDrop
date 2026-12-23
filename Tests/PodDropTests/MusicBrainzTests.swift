@@ -11,6 +11,11 @@ final class MusicBrainzTests: XCTestCase {
     func album(title: String, artist: String) async throws -> TrackTags {
         let recs = try await mb { try await MusicBrainz.searchRecording(title: title, artist: artist) }
         let best = try XCTUnwrap(MusicBrainz.bestAlbumMatch(recs, title: title, artist: artist))
+        let ids = [best.recordingID] + best.recordingIDs.filter { $0 != best.recordingID }.sorted()
+        if let g = await MusicBrainz.bestReleaseGroup(recordingIDs: ids),
+           let c = try await mb({ try await MusicBrainz.canonicalAlbumTrack(groupID: g, recordingIDs: best.recordingIDs, title: title) }) {
+            return TagCleaner.clean(c.1, kind: .music)
+        }
         for rid in best.releaseIDs.prefix(5) {
             let rel = try await mb { try await MusicBrainz.release(rid) }
             if let t = MusicBrainz.tags(for: best.recordingID, in: rel) { return TagCleaner.clean(t, kind: .music) }
