@@ -8,7 +8,7 @@ struct SettingsView: View {
             CompilationSettings().tabItem { Label("Збірки", systemImage: "square.stack") }
             HotkeysSettings().tabItem { Label("Клавіші", systemImage: "keyboard") }
         }
-        .frame(width: 560, height: 430)
+        .frame(width: 600, height: 560)
     }
 }
 
@@ -36,6 +36,9 @@ struct GeneralSettings: View {
                 Toggle("Питати, чи робити плейлист з окремих треків", isOn: $askPlaylist)
                 Toggle("Нотка в рядку меню (на неї можна кидати файли)", isOn: $menuBar)
                 Text("Нотка з'явиться чи зникне після перезапуску програми.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Про програму") {
+                LabeledContent("PodDrop") { Text(AppState.versionString) }
             }
             Section("Папки") {
                 LabeledContent("Готові файли") { Text(Paths.processed.path).font(.caption).textSelection(.enabled) }

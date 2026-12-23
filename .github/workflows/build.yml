@@ -32,9 +32,11 @@ jobs:
       - name: Перевірити відповідь AcoustID на неправильний ключ
         continue-on-error: true
         run: curl -s -X POST -d "client=wrongkey123&format=json&duration=30&fingerprint=AQAAAA" https://api.acoustid.org/v2/lookup; echo
+      - name: Номер версії
+        run: echo "VERSION=$(cat build/version.txt)" >> "$GITHUB_ENV"
       - name: Викласти DMG
         uses: actions/upload-artifact@v4
         with:
-          name: PodDrop-dmg
-          path: build/PodDrop.dmg
+          name: PodDrop-${{ env.VERSION }}-build-${{ github.run_number }}
+          path: build/PodDrop-*.dmg
           retention-days: 30

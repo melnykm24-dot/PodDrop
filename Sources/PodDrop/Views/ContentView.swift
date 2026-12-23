@@ -25,6 +25,16 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) { iPodFooter }
         } detail: {
             VStack(spacing: 0) {
+                if let v = state.newerVersionInstalled {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
+                        Text("Встановлено нову версію PodDrop \(v), а працює ще стара. Перезапусти, щоб зміни запрацювали.")
+                        Spacer()
+                        Button("Перезапустити") { state.relaunch() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(10)
+                    .background(Color.accentColor.opacity(0.1))
+                }
                 switch state.section {
                 case .importer: ImportView()
                 case .queue: QueueView()

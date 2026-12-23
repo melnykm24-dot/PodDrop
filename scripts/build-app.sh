@@ -28,7 +28,8 @@ bash scripts/fetch-fpcalc.sh "$APP/Contents/Resources"
 echo "==> Підпис (локальний, без Apple ID)"
 codesign --force --deep -s - "$APP"
 
-echo "==> DMG"
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"
+echo "==> DMG (версія $VERSION)"
 STAGE="$OUT/dmg"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
@@ -36,9 +37,10 @@ ln -s /Applications "$STAGE/Програми"
 [ -f "docs/Як користуватися.md" ] && cp "docs/Як користуватися.md" "$STAGE/"
 # hdiutil іноді відповідає «Resource busy» — пробуємо кілька разів.
 for i in 1 2 3 4 5; do
-  if hdiutil create -volname "PodDrop" -srcfolder "$STAGE" -ov -format UDZO "$OUT/PodDrop.dmg"; then break; fi
+  if hdiutil create -volname "PodDrop $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$OUT/PodDrop-$VERSION.dmg"; then break; fi
   [ "$i" = 5 ] && exit 1
   echo "hdiutil зайнятий, повтор через 5 с"; sleep 5
 done
 rm -rf "$STAGE"
-echo "==> Готово: $OUT/PodDrop.dmg"
+echo "$VERSION" > "$OUT/version.txt"
+echo "==> Готово: $OUT/PodDrop-$VERSION.dmg"

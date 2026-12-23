@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 import UserNotifications
 
 enum AppSection: String, CaseIterable, Identifiable {
@@ -41,6 +42,8 @@ final class AppState: ObservableObject {
     @Published var isProcessing = false
     @Published var isSyncing = false
     @Published var pendingNewCompilation = false
+    /// Нова версія вже лежить у «Програмах», а працює ще стара — треба перезапустити.
+    @Published var newerVersionInstalled: String?
     /// Дія SwiftUI, що відкриває головне вікно (запам'ятовується, коли вікно з'являється).
     var openMainWindow: (() -> Void)?
 
@@ -66,10 +69,31 @@ final class AppState: ObservableObject {
             Task { @MainActor in await self?.iPodChanged(name) }
         }
         monitor?.start()
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkInstalledVersion() }
+        }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
     func save() { store.save(db) }
+
+    func checkInstalledVersion() {
+        let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
+        guard let d = NSDictionary(contentsOf: plist),
+              let v = d["CFBundleShortVersionString"] as? String, let b = d["CFBundleVersion"] as? String else { return }
+        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if b != running { newerVersionInstalled = "\(v) (збірка \(b))" }
+    }
+
+    /// Перезапуск: відкриваємо програму з диска наново і закриваємо цю копію.
+    func relaunch() {
+        let url = Bundle.main.bundleURL
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
 
     // MARK: - Похідні дані
 
