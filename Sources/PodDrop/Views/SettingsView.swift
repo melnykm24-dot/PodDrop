@@ -52,6 +52,29 @@ struct RecognitionSettings: View {
     @AppStorage(Pref.minCoverSize) var minCover = 500
     @AppStorage(Pref.coverMaxSize) var maxCover = 1000
     @AppStorage(Pref.fetchLyrics) var lyrics = true
+    @State private var checking = false
+    @State private var checkResult: String?
+
+    /// Перевіряє модуль fpcalc і ключ AcoustID.
+    func check() async {
+        checking = true
+        defer { checking = false }
+        var lines = ["Модуль: " + (await Fingerprinter.selfTest())]
+        let k = key.trimmed
+        if k.isEmpty {
+            lines.append("Ключ: не вказано.")
+        } else {
+            do {
+                _ = try await AcoustID.lookup(fingerprint: "AQAAAA", duration: 30, key: k)
+                lines.append("Ключ: прийнято.")
+            } catch let e as AcoustID.APIError {
+                lines.append(e.isKeyProblem ? "Ключ: " + (e.errorDescription ?? "") : "Ключ: прийнято (пробний запит дав очікувану помилку «\(e.message)»).")
+            } catch {
+                lines.append("Ключ: не вдалося перевірити, немає зв'язку з acoustid.org (\(error.localizedDescription)).")
+            }
+        }
+        checkResult = lines.joined(separator: "\n")
+    }
 
     var body: some View {
         Form {
@@ -63,6 +86,12 @@ struct RecognitionSettings: View {
                 LabeledContent("Модуль відбитків (fpcalc)") {
                     Text(Fingerprinter.isAvailable ? "на місці" : "не знайдено").foregroundStyle(Fingerprinter.isAvailable ? .green : .red)
                 }
+                HStack {
+                    Button(checking ? "Перевіряю…" : "Перевірити розпізнавання") { Task { await check() } }
+                        .disabled(checking)
+                    Spacer()
+                }
+                if let r = checkResult { Text(r).font(.caption).textSelection(.enabled) }
             }
             Section("Обкладинки й тексти") {
                 Toggle("Шукати обкладинку, якщо її немає або вона дрібна", isOn: $covers)

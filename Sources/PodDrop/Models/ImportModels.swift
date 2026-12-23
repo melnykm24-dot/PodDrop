@@ -15,7 +15,8 @@ struct ImportItem: Identifiable {
     var releaseID: String?
     var releaseGroupID: String?
     var releaseCandidates: [String] = []
-    var recognizedBy: String?          // «відбиток», «теги», nil
+    var recognizedBy: String?          // «за звуком», «за назвою», nil
+    var recognitionNote: String?       // чому не впізнано (показується під треком)
     var status: ImportItemStatus = .waiting
     var include = true
     var keepLossy = false

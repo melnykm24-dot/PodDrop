@@ -54,6 +54,8 @@ extension AppState {
 
         let key = Pref.acoustID
         let canFingerprint = Fingerprinter.isAvailable && !key.isEmpty
+        var keyRejected = false
+        var fpErrorShown = false
 
         for gi in groups.indices {
             let pending = groups[gi].items.indices.filter { groups[gi].items[$0].status == .waiting }
@@ -78,12 +80,34 @@ extension AppState {
                 item.tags = TagCleaner.clean(existing.tags, kind: item.kind)
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
-                if item.kind == .music, canFingerprint, let fp = await Fingerprinter.fingerprint(item.url) {
-                    if let cands = try? await AcoustID.lookup(fingerprint: fp.fingerprint, duration: fp.duration, key: key), let best = cands.first {
-                        item.recordingID = best.recordingID
-                        item.releaseCandidates = cands.filter { $0.recordingID == best.recordingID }.flatMap(\.releaseIDs)
-                        item.recognizedBy = "за звуком"
+                if item.kind == .music, canFingerprint, !keyRejected {
+                    switch await Fingerprinter.fingerprint(item.url) {
+                    case .failure(let e):
+                        item.recognitionNote = e.localizedDescription
+                        if !fpErrorShown { fpErrorShown = true; log(e.localizedDescription, error: true) }
+                    case .success(let fp):
+                        do {
+                            let cands = try await AcoustID.lookup(fingerprint: fp.fingerprint, duration: fp.duration, key: key)
+                            if let best = cands.first {
+                                item.recordingID = best.recordingID
+                                item.releaseCandidates = cands.filter { $0.recordingID == best.recordingID }.flatMap(\.releaseIDs)
+                                item.recognizedBy = "за звуком"
+                            } else {
+                                item.recognitionNote = "За звуком не знайдено, шукаю за назвою."
+                            }
+                        } catch let e as AcoustID.APIError {
+                            item.recognitionNote = e.localizedDescription
+                            if e.isKeyProblem { keyRejected = true; fail(e.localizedDescription) }
+                            else { log(e.localizedDescription, error: true) }
+                        } catch {
+                            item.recognitionNote = "AcoustID недоступний: \(error.localizedDescription)"
+                        }
                     }
+                }
+                // AcoustID знайшов запис, але без списку релізів — беремо релізи з MusicBrainz.
+                if let rid = item.recordingID, item.releaseCandidates.isEmpty, let rec = try? await MusicBrainz.recording(rid),
+                   let best = MusicBrainz.bestAlbumMatch([rec], title: rec.title, artist: MusicBrainz.credit(rec.artistCredit)) {
+                    item.releaseCandidates = best.releaseIDs
                 }
                 if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty,
                    let recs = try? await MusicBrainz.searchRecording(title: item.tags.title, artist: item.tags.artist),
@@ -91,6 +115,12 @@ extension AppState {
                     item.recordingID = best.recordingID
                     item.releaseCandidates = best.releaseIDs
                     item.recognizedBy = "за назвою"
+                    item.recognitionNote = nil
+                }
+                if item.kind == .music, item.recordingID == nil, item.recognitionNote == nil {
+                    item.recognitionNote = item.tags.artist.isEmpty
+                        ? "Не впізнано: у назві файлу немає виконавця. Поправ теги вручну (подвійне клацання)."
+                        : "Не знайдено в MusicBrainz, лишаю почищені теги з файлу."
                 }
                 groups[gi].items[ii] = item
             }

@@ -14,12 +14,37 @@ enum AcoustID {
         let results: [Res]?
     }
 
+    struct APIError: LocalizedError {
+        var message: String
+        var code: Int
+        var isKeyProblem: Bool { code == 4 || message.lowercased().contains("api key") || message.lowercased().contains("client") }
+        var errorDescription: String? {
+            isKeyProblem
+            ? "AcoustID не прийняв ключ (\(message)). Потрібен ключ програми: на acoustid.org натисни «Register an application» і скопіюй ключ звідти. Ключ з твого профілю (user API key) тут не підходить."
+            : "AcoustID відповів помилкою: \(message)"
+        }
+    }
+
+    private struct ErrorResponse: Decodable {
+        struct E: Decodable { let message: String; let code: Int? }
+        let status: String
+        let error: E?
+    }
+
     static func lookup(fingerprint: String, duration: Int, key: String) async throws -> [Candidate] {
-        let url = URL.build("https://api.acoustid.org/v2/lookup", [
-            "client": key, "format": "json", "duration": String(duration),
-            "fingerprint": fingerprint, "meta": "recordings releases"
-        ])
-        let r = try await HTTP.shared.json(Response.self, url, minInterval: 0.34)
+        // Відбиток довгий, тому надсилаємо POST, як радить AcoustID.
+        var comps = URLComponents()
+        comps.queryItems = [
+            URLQueryItem(name: "client", value: key), URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "duration", value: String(duration)), URLQueryItem(name: "fingerprint", value: fingerprint),
+            URLQueryItem(name: "meta", value: "recordings releases")
+        ]
+        let body = Data((comps.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
+        let data = try await HTTP.shared.post(URL(string: "https://api.acoustid.org/v2/lookup")!, form: body, minInterval: 0.34)
+        if let e = try? JSONDecoder().decode(ErrorResponse.self, from: data), e.status != "ok" {
+            throw APIError(message: e.error?.message ?? "невідома помилка", code: e.error?.code ?? 0)
+        }
+        guard let r = try? JSONDecoder().decode(Response.self, from: data) else { throw HTTPError.badData }
         guard r.status == "ok" else { return [] }
         var out: [Candidate] = []
         for res in r.results ?? [] where res.score >= 0.5 {
@@ -134,6 +159,12 @@ enum MusicBrainz {
         let r = try await HTTP.shared.json(Release.self, url, minInterval: 1.05)
         lock.lock(); cache[id] = r; lock.unlock()
         return r
+    }
+
+    /// Запис за ID разом з усіма релізами (коли AcoustID не дав список релізів).
+    static func recording(_ id: String) async throws -> Recording {
+        let url = URL.build(base + "recording/\(id)", ["inc": "releases release-groups artist-credits", "fmt": "json"])
+        return try await HTTP.shared.json(Recording.self, url, minInterval: 1.05)
     }
 
     static func searchRecording(title: String, artist: String) async throws -> [Recording] {

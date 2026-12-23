@@ -215,6 +215,9 @@ struct ImportRow: View {
                     Text(Fmt.duration(info.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 if let by = item.recognizedBy { Text("впізнано \(by)").font(.caption2).foregroundStyle(.green) }
+                else if let note = item.recognitionNote {
+                    Image(systemName: "info.circle").font(.caption2).foregroundStyle(.orange).help(note)
+                }
             }
             Picker("", selection: $item.kind) {
                 ForEach(MediaKind.allCases) { Text($0.title).tag($0) }

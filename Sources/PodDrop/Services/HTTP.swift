@@ -47,6 +47,25 @@ actor HTTP {
         }
     }
 
+    /// POST з form-urlencoded тілом. Повертає тіло навіть при коді 400 (AcoustID так повідомляє про помилки).
+    func post(_ url: URL, form: Data, minInterval: TimeInterval = 0) async throws -> Data {
+        if minInterval > 0, let host = url.host {
+            if let last = lastRequest[host] {
+                let wait = minInterval - Date().timeIntervalSince(last)
+                if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            }
+            lastRequest[host] = Date()
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = form
+        let (data, response) = try await session.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 200
+        guard (200..<500).contains(code) else { throw HTTPError.status(code) }
+        return data
+    }
+
     func json<T: Decodable>(_ type: T.Type, _ url: URL, minInterval: TimeInterval = 0) async throws -> T {
         let d = try await data(url, minInterval: minInterval)
         do { return try JSONDecoder().decode(T.self, from: d) } catch { throw HTTPError.badData }
