@@ -13,7 +13,10 @@ jobs:
       - name: Версія Swift
         run: swift --version
       - name: Тести чистки тегів
-        run: swift test
+        run: swift test --filter TagCleanerTests
+      - name: Живі тести MusicBrainz (не блокують збірку)
+        continue-on-error: true
+        run: swift test --filter MusicBrainzTests
       - name: Зібрати програму і DMG
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
