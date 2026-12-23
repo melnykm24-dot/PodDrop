@@ -83,18 +83,19 @@ struct RecognitionSettings: View {
         Form {
             Section("Розпізнавання за звуком") {
                 TextField("Ключ AcoustID", text: $key)
-                Text("Безкоштовний ключ береться на acoustid.org: увійди, натисни «Register an application», назви її PodDrop і скопіюй ключ сюди. Без ключа програма впізнає треки за наявними тегами й назвами файлів.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Link("Відкрити acoustid.org", destination: URL(string: "https://acoustid.org/new-application")!)
-                LabeledContent("Модуль відбитків (fpcalc)") {
-                    Text(Fingerprinter.isAvailable ? "на місці" : "не знайдено").foregroundStyle(Fingerprinter.isAvailable ? .green : .red)
-                }
                 HStack {
                     Button(checking ? "Перевіряю…" : "Перевірити розпізнавання") { Task { await check() } }
                         .disabled(checking)
                     Spacer()
                 }
                 if let r = checkResult { Text(r).font(.caption).textSelection(.enabled) }
+                Text("Безкоштовний ключ береться на acoustid.org: увійди, натисни «Register an application», назви її PodDrop і скопіюй ключ сюди. Без ключа програма впізнає треки за наявними тегами й назвами файлів.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Link("Відкрити acoustid.org", destination: URL(string: "https://acoustid.org/new-application")!)
+                LabeledContent("Модуль відбитків (fpcalc)") {
+                    Text(Fingerprinter.isAvailable ? "на місці" : "не знайдено").foregroundStyle(Fingerprinter.isAvailable ? .green : .red)
+                }
+
             }
             Section("Обкладинки й тексти") {
                 Toggle("Шукати обкладинку, якщо її немає або вона дрібна", isOn: $covers)
