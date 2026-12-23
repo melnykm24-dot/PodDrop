@@ -71,7 +71,8 @@ enum MusicBrainz {
         let primaryType: String?
         let secondaryTypes: [String]?
         let genres: [Genre]?
-        enum CodingKeys: String, CodingKey { case id, genres; case primaryType = "primary-type"; case secondaryTypes = "secondary-types" }
+        let firstReleaseDate: String?
+        enum CodingKeys: String, CodingKey { case id, genres; case primaryType = "primary-type"; case secondaryTypes = "secondary-types"; case firstReleaseDate = "first-release-date" }
     }
     struct Recording: Decodable {
         let id: String
@@ -131,9 +132,15 @@ enum MusicBrainz {
         var all: [(rec: String, stub: ReleaseStub, score: Int)] = []
         for r in pool { for st in r.releases ?? [] { all.append((r.id, st, stubScore(st))) } }
         guard !all.isEmpty else { return pool.first.map { ($0.id, [], [:]) } }
+        // Серед найкращих за типом перемагає найраніший: оригінальний «Bad» 1987, а не «Bad 25» 2012.
+        func date(_ s: ReleaseStub) -> String { (s.date?.isEmpty == false) ? s.date! : "9999" }
+        let top = all.map(\.score).max() ?? 0
         all.sort { a, b in
+            let at = a.score >= top - 4, bt = b.score >= top - 4
+            if at != bt { return at }
+            if at && bt, date(a.stub) != date(b.stub) { return date(a.stub) < date(b.stub) }
             if a.score != b.score { return a.score > b.score }
-            return (a.stub.date?.isEmpty == false ? a.stub.date! : "9999") < (b.stub.date?.isEmpty == false ? b.stub.date! : "9999")
+            return date(a.stub) < date(b.stub)
         }
         let best = all[0]
         var ids: [String] = []
@@ -208,7 +215,8 @@ enum MusicBrainz {
                 t.trackCount = medium.trackCount
                 t.discNumber = medium.position
                 t.discCount = release.media?.count ?? 1
-                t.year = String((release.date ?? "").prefix(4))
+                let first = release.releaseGroup?.firstReleaseDate ?? ""
+                t.year = String((first.isEmpty ? (release.date ?? "") : first).prefix(4))
                 let genres = (release.genres?.isEmpty == false ? release.genres : release.releaseGroup?.genres) ?? []
                 if let g = genres.sorted(by: { ($0.count ?? 0) > ($1.count ?? 0) }).first { t.genre = g.name.capitalized }
                 let various = t.albumArtist.lowercased() == "various artists"
@@ -287,6 +295,20 @@ enum Lyrics {
         // Друга спроба без альбому й тривалості.
         if let r = try? await HTTP.shared.json(R.self, URL.build("https://lrclib.net/api/get", ["artist_name": artist, "track_name": title]), minInterval: 0.2),
            let text = r.plainLyrics, !text.trimmed.isEmpty { return text }
+        // Пошук: беремо варіант того ж виконавця з найближчою тривалістю.
+        struct S: Decodable { let trackName: String?; let artistName: String?; let duration: Double?; let plainLyrics: String?; let instrumental: Bool? }
+        let plain = title.replacingOccurrences(of: #"\s*\(feat\..*\)$"#, with: "", options: .regularExpression)
+        for q in [["track_name": plain, "artist_name": artist], ["q": "\(artist) \(plain)"]] {
+            guard let list = try? await HTTP.shared.json([S].self, URL.build("https://lrclib.net/api/search", q), minInterval: 0.2) else { continue }
+            let a = artist.normalizedKey, t = plain.normalizedKey
+            let good = list.filter { s in
+                guard let l = s.plainLyrics, !l.trimmed.isEmpty else { return false }
+                let sa = (s.artistName ?? "").normalizedKey, st = (s.trackName ?? "").normalizedKey
+                return (sa.contains(a) || a.contains(sa)) && (st.hasPrefix(t) || t.hasPrefix(st))
+            }
+            let best = good.min { x, y in abs((x.duration ?? 0) - duration) < abs((y.duration ?? 0) - duration) }
+            if let text = best?.plainLyrics { return text }
+        }
         return nil
     }
 }

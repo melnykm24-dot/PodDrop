@@ -3,11 +3,16 @@ import XCTest
 
 /// Живий запит до MusicBrainz (запускається на GitHub при кожній збірці).
 final class MusicBrainzTests: XCTestCase {
+    /// MusicBrainz обмежує запити зі спільних адрес GitHub; якщо він зайнятий — тест пропускаємо.
+    func mb<T>(_ f: () async throws -> T) async throws -> T {
+        do { return try await f() } catch HTTPError.status(let c) where c == 503 || c == 429 { throw XCTSkip("MusicBrainz зайнятий (\(c))") }
+    }
+
     func album(title: String, artist: String) async throws -> TrackTags {
-        let recs = try await MusicBrainz.searchRecording(title: title, artist: artist)
+        let recs = try await mb { try await MusicBrainz.searchRecording(title: title, artist: artist) }
         let best = try XCTUnwrap(MusicBrainz.bestAlbumMatch(recs, title: title, artist: artist))
         for rid in best.releaseIDs.prefix(5) {
-            let rel = try await MusicBrainz.release(rid)
+            let rel = try await mb { try await MusicBrainz.release(rid) }
             if let t = MusicBrainz.tags(for: best.recordingID, in: rel) { return TagCleaner.clean(t, kind: .music) }
         }
         XCTFail("реліз не знайдено"); return TrackTags()
@@ -25,6 +30,7 @@ final class MusicBrainzTests: XCTestCase {
         let t = try await album(title: "Billie Jean", artist: "Michael Jackson")
         print("Billie Jean →", t.album, t.year, "трек", t.trackNumber)
         XCTAssertEqual(t.album, "Thriller")
+        XCTAssertEqual(t.year, "1982")
     }
 
     func testBohemianRhapsody() async throws {
@@ -37,12 +43,19 @@ final class MusicBrainzTests: XCTestCase {
         // Як у Paul: «Smooth Criminal THIS IS IT» — пошук має дійти до «Smooth Criminal».
         var result: TrackTags?
         for v in TagCleaner.searchVariants("Smooth Criminal THIS IS IT") {
-            let recs = try await MusicBrainz.searchRecording(title: v, artist: "Michael Jackson")
+            let recs = try await mb { try await MusicBrainz.searchRecording(title: v, artist: "Michael Jackson") }
             guard let best = MusicBrainz.bestAlbumMatch(recs, title: v, artist: "Michael Jackson"), !best.releaseIDs.isEmpty else { continue }
-            let rel = try await MusicBrainz.release(best.releaseIDs[0])
+            let rel = try await mb { try await MusicBrainz.release(best.releaseIDs[0]) }
             result = MusicBrainz.tags(for: best.recordingID, in: rel)
             break
         }
         XCTAssertEqual(result?.album, "Bad")
+    }
+
+    func testLyricsFound() async throws {
+        let text = await Lyrics.find(artist: "Michael Jackson", title: "Smooth Criminal", album: "Bad", duration: 257)
+        XCTAssertNotNil(text, "текст пісні не знайдено")
+        let dirty = await Lyrics.find(artist: "Michael Jackson", title: "Smooth Criminal", album: "Smooth Criminal THIS IS IT - Single", duration: 300)
+        XCTAssertNotNil(dirty, "текст не знайдено з неточним альбомом")
     }
 }

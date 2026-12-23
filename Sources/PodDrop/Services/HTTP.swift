@@ -37,9 +37,9 @@ actor HTTP {
         while true {
             let (data, response) = try await session.data(from: url)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 200
-            if code == 503 || code == 429, attempt < 3 {
+            if code == 503 || code == 429, attempt < 5 {
                 attempt += 1
-                try await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
+                try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000)
                 continue
             }
             guard (200..<300).contains(code) else { throw HTTPError.status(code) }
