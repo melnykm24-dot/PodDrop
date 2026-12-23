@@ -46,7 +46,7 @@ final class MusicBrainzTests: XCTestCase {
             let recs = try await mb { try await MusicBrainz.searchRecording(title: v, artist: "Michael Jackson") }
             guard let best = MusicBrainz.bestAlbumMatch(recs, title: v, artist: "Michael Jackson"), !best.releaseIDs.isEmpty else { continue }
             let rel = try await mb { try await MusicBrainz.release(best.releaseIDs[0]) }
-            result = MusicBrainz.tags(for: best.recordingID, in: rel)
+            result = MusicBrainz.tags(for: best.recordingID, in: rel).map { TagCleaner.clean($0, kind: .music) }
             break
         }
         XCTAssertEqual(result?.album, "Bad")

@@ -83,7 +83,8 @@ enum MusicBrainz {
         let secondaryTypes: [String]?
         let genres: [Genre]?
         let firstReleaseDate: String?
-        enum CodingKeys: String, CodingKey { case id, genres; case primaryType = "primary-type"; case secondaryTypes = "secondary-types"; case firstReleaseDate = "first-release-date" }
+        let title: String?
+        enum CodingKeys: String, CodingKey { case id, genres, title; case primaryType = "primary-type"; case secondaryTypes = "secondary-types"; case firstReleaseDate = "first-release-date" }
     }
     struct Recording: Decodable {
         let id: String
@@ -245,7 +246,9 @@ enum MusicBrainz {
                 var t = TrackTags()
                 t.title = track.title
                 t.artist = credit(track.artistCredit ?? track.recording.artistCredit)
-                t.album = release.title
+                // Назва альбому — як у групи релізів (оригінальна), а не як на окремому виданні («BAD», «Bad (Remastered)»).
+                let rgTitle = release.releaseGroup?.title ?? ""
+                t.album = rgTitle.isEmpty ? release.title : rgTitle
                 t.albumArtist = credit(release.artistCredit)
                 t.trackNumber = track.position
                 t.trackCount = medium.trackCount
