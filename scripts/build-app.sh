@@ -31,6 +31,11 @@ mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Програми"
 [ -f "docs/Як користуватися.md" ] && cp "docs/Як користуватися.md" "$STAGE/"
-hdiutil create -volname "PodDrop" -srcfolder "$STAGE" -ov -format UDZO "$OUT/PodDrop.dmg"
+# hdiutil іноді відповідає «Resource busy» — пробуємо кілька разів.
+for i in 1 2 3 4 5; do
+  if hdiutil create -volname "PodDrop" -srcfolder "$STAGE" -ov -format UDZO "$OUT/PodDrop.dmg"; then break; fi
+  [ "$i" = 5 ] && exit 1
+  echo "hdiutil зайнятий, повтор через 5 с"; sleep 5
+done
 rm -rf "$STAGE"
 echo "==> Готово: $OUT/PodDrop.dmg"
