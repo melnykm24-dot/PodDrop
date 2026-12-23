@@ -1,0 +1,102 @@
+import Foundation
+import SwiftUI
+import UserNotifications
+
+enum AppSection: String, CaseIterable, Identifiable {
+    case importer, queue, compilations, ipod, history
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .importer: return "Закинути"
+        case .queue: return "Черга"
+        case .compilations: return "Збірки"
+        case .ipod: return "iPod"
+        case .history: return "Історія"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .importer: return "square.and.arrow.down.on.square"
+        case .queue: return "tray.full"
+        case .compilations: return "square.stack"
+        case .ipod: return "ipod"
+        case .history: return "clock.arrow.circlepath"
+        }
+    }
+}
+
+/// Центральний стан програми.
+@MainActor
+final class AppState: ObservableObject {
+    static let shared = AppState()
+
+    @Published var db: DatabaseContents
+    @Published var groups: [ImportGroup] = []
+    @Published var section: AppSection = .importer
+    @Published var busy: String?            // що зараз робиться (показується внизу)
+    @Published var progress: Double?
+    @Published var iPodName: String?
+    @Published var alert: String?
+    @Published var isAnalyzing = false
+    @Published var isProcessing = false
+    @Published var isSyncing = false
+    @Published var pendingNewCompilation = false
+    /// Дія SwiftUI, що відкриває головне вікно (запам'ятовується, коли вікно з'являється).
+    var openMainWindow: (() -> Void)?
+
+    var iPodConnected: Bool { iPodName != nil }
+    let store = Database()
+    var monitor: IPodMonitor?
+
+    init() {
+        Pref.registerDefaults()
+        db = store.load()
+        Paths.cleanTemp()
+    }
+
+    func start() {
+        monitor = IPodMonitor { [weak self] name in
+            Task { @MainActor in await self?.iPodChanged(name) }
+        }
+        monitor?.start()
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func save() { store.save(db) }
+
+    // MARK: - Похідні дані
+
+    var queued: [TrackRecord] { db.tracks.filter { $0.location == .queued } }
+    var onlyMac: [TrackRecord] { db.tracks.filter { $0.location == .onlyMac } }
+    var queuedSize: Int64 { queued.reduce(0) { $0 + $1.fileSize } }
+    var pendingImportSize: Int64 {
+        groups.flatMap(\.items).filter { $0.include && !$0.needsDecision }.reduce(0) { $0 + $1.estimatedSize }
+    }
+
+    func record(_ id: UUID) -> TrackRecord? { db.tracks.first { $0.id == id } }
+
+    func update(_ id: UUID, _ change: (inout TrackRecord) -> Void) {
+        guard let i = db.tracks.firstIndex(where: { $0.id == id }) else { return }
+        change(&db.tracks[i])
+    }
+
+    // MARK: - Історія і сповіщення
+
+    func log(_ text: String, error: Bool = false) {
+        db.history.insert(HistoryEntry(text: text, isError: error), at: 0)
+        if db.history.count > 2000 { db.history.removeLast(db.history.count - 2000) }
+        save()
+    }
+
+    func notify(_ title: String, _ body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+
+    func fail(_ text: String) {
+        alert = text
+        log(text, error: true)
+    }
+}

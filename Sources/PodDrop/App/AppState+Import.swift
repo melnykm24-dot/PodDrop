@@ -1,0 +1,308 @@
+import Foundation
+import AppKit
+
+extension AppState {
+    // MARK: - Прийом файлів
+
+    /// Кинуті файли й папки. autoProcess — коли кинули на нотку в рядку меню: обробляємо без вікна.
+    func importURLs(_ urls: [URL], autoProcess: Bool = false) {
+        var newGroups: [ImportGroup] = []
+        var loose: [ImportItem] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue {
+                let files = Self.mediaFiles(in: url)
+                guard !files.isEmpty else { continue }
+                newGroups.append(ImportGroup(origin: .folder(url.lastPathComponent), items: files.map { ImportItem(url: $0) }))
+            } else if AudioInspector.isMedia(url) {
+                loose.append(ImportItem(url: url))
+            }
+        }
+        if !loose.isEmpty { newGroups.append(ImportGroup(origin: .loose, items: loose)) }
+        guard !newGroups.isEmpty else {
+            alert = "Тут немає музики чи відео, які програма знає."
+            return
+        }
+        groups.append(contentsOf: newGroups)
+        if !autoProcess { section = .importer }
+        Task { await analyzeAll(autoProcess: autoProcess) }
+    }
+
+    static func mediaFiles(in folder: URL) -> [URL] {
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else { return [] }
+        var out: [URL] = []
+        for case let u as URL in e where AudioInspector.isMedia(u) { out.append(u) }
+        return out.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+
+    func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.prompt = "Додати"
+        if panel.runModal() == .OK { importURLs(panel.urls) }
+    }
+
+    // MARK: - Аналіз: формат, відбиток, теги, обкладинка, текст
+
+    func analyzeAll(autoProcess: Bool) async {
+        guard !isAnalyzing else { return }
+        isAnalyzing = true
+        defer { isAnalyzing = false; busy = nil; progress = nil }
+
+        let key = Pref.acoustID
+        let canFingerprint = Fingerprinter.isAvailable && !key.isEmpty
+
+        for gi in groups.indices {
+            let pending = groups[gi].items.indices.filter { groups[gi].items[$0].status == .waiting }
+            guard !pending.isEmpty else { continue }
+
+            // 1. Формат, наявні теги, відбиток.
+            for (n, ii) in pending.enumerated() {
+                busy = "Розпізнаю: \(groups[gi].items[ii].url.lastPathComponent)"
+                progress = Double(n) / Double(pending.count)
+                groups[gi].items[ii].status = .analyzing
+                var item = groups[gi].items[ii]
+                let info = await AudioInspector.inspect(item.url)
+                item.info = info
+                item.kind = info.kind
+                if !info.isSupported {
+                    item.status = .problem(info.problem ?? "Непідтримуваний файл.")
+                    item.include = false
+                    groups[gi].items[ii] = item
+                    continue
+                }
+                let existing = await TagReader.read(item.url)
+                item.tags = existing.tags
+                item.cover = existing.cover
+                if item.kind == .music, canFingerprint, let fp = await Fingerprinter.fingerprint(item.url) {
+                    if let cands = try? await AcoustID.lookup(fingerprint: fp.fingerprint, duration: fp.duration, key: key), let best = cands.first {
+                        item.recordingID = best.recordingID
+                        item.releaseCandidates = cands.filter { $0.recordingID == best.recordingID }.flatMap(\.releaseIDs)
+                        item.recognizedBy = "за звуком"
+                    }
+                }
+                if item.kind == .music, item.recordingID == nil, !item.tags.title.isEmpty, !item.tags.artist.isEmpty,
+                   let recs = try? await MusicBrainz.searchRecording(title: item.tags.title, artist: item.tags.artist),
+                   let rec = recs.first(where: { $0.title.normalizedKey == item.tags.title.normalizedKey }) ?? recs.first {
+                    item.recordingID = rec.id
+                    item.releaseCandidates = (rec.releases ?? []).map(\.id)
+                    item.recognizedBy = "за тегами"
+                }
+                groups[gi].items[ii] = item
+            }
+
+            // 2. Один реліз на всю групу, щоб альбом не розсипався на різні видання.
+            var counts: [String: Int] = [:]
+            for ii in pending { for r in Set(groups[gi].items[ii].releaseCandidates) { counts[r, default: 0] += 1 } }
+            for ii in pending where groups[gi].items[ii].recordingID != nil {
+                var item = groups[gi].items[ii]
+                busy = "Шукаю альбом: \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
+                let ranked = Array(Set(item.releaseCandidates)).sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }
+                var chosen: (MusicBrainz.Release, TrackTags)?
+                for rid in ranked.prefix(4) {
+                    guard let rel = try? await MusicBrainz.release(rid), let t = MusicBrainz.tags(for: item.recordingID!, in: rel) else { continue }
+                    if chosen == nil || ((counts[rid] ?? 0) == (counts[chosen!.0.id] ?? 0) && MusicBrainz.score(rel) > MusicBrainz.score(chosen!.0)) {
+                        chosen = (rel, t)
+                    }
+                    if (counts[rid] ?? 0) > 1 && MusicBrainz.score(rel) >= 7 { break }
+                }
+                if let c = chosen {
+                    let rel = c.0, t = c.1
+                    let lyrics = item.tags.lyrics
+                    item.tags = t
+                    if !lyrics.isEmpty { item.tags.lyrics = lyrics }
+                    item.releaseID = rel.id
+                    item.releaseGroupID = rel.releaseGroup?.id
+                }
+                groups[gi].items[ii] = item
+            }
+
+            // 3. Збірка різних виконавців без позначки — ставимо її самі.
+            let albumItems = pending.filter { groups[gi].items[$0].kind == .music && !groups[gi].items[$0].tags.album.isEmpty }
+            let byAlbum = Dictionary(grouping: albumItems) { groups[gi].items[$0].tags.album.normalizedKey }
+            for (_, idx) in byAlbum where idx.count >= 3 {
+                let artists = Set(idx.map { groups[gi].items[$0].tags.artist.normalizedKey })
+                let albumArtists = Set(idx.map { groups[gi].items[$0].tags.albumArtist.normalizedKey })
+                if artists.count >= 3 && (albumArtists == [""] || albumArtists.count > 1) {
+                    for i in idx {
+                        groups[gi].items[i].tags.compilation = true
+                        groups[gi].items[i].tags.albumArtist = "Various Artists"
+                    }
+                }
+            }
+
+            // 4. Обкладинки і тексти.
+            let maxSide = Pref.d.integer(forKey: Pref.coverMaxSize)
+            let minSide = Pref.d.integer(forKey: Pref.minCoverSize)
+            var coverCache: [String: Data] = [:]
+            for ii in pending {
+                var item = groups[gi].items[ii]
+                guard item.info?.isSupported == true else { continue }
+                busy = "Обкладинка і текст: \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
+                let albumKey = (item.tags.albumArtist + "|" + item.tags.album).normalizedKey
+                let existingSize = item.cover.flatMap { ImageUtil.pixelSize($0) }
+                let tooSmall = existingSize.map { Int(min($0.width, $0.height)) < minSide } ?? true
+                if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall, item.kind != .video {
+                    if let cached = coverCache[albumKey] {
+                        item.cover = cached
+                    } else if let found = await CoverArt.find(releaseID: item.releaseID, releaseGroupID: item.releaseGroupID,
+                                                               artist: item.tags.albumArtist.isEmpty ? item.tags.artist : item.tags.albumArtist,
+                                                               album: item.tags.album) {
+                        let newSize = ImageUtil.pixelSize(found)
+                        if (newSize?.width ?? 0) > (existingSize?.width ?? 0) { item.cover = found }
+                        coverCache[albumKey] = item.cover
+                    }
+                }
+                if let c = item.cover { item.cover = ImageUtil.normalizedCover(c, maxSide: maxSide) ?? c }
+                if item.kind == .music, item.tags.lyrics.isEmpty, Pref.d.bool(forKey: Pref.fetchLyrics),
+                   let text = await Lyrics.find(artist: item.tags.artist, title: item.tags.title, album: item.tags.album, duration: item.info?.duration ?? 0) {
+                    item.tags.lyrics = text
+                }
+                if Pref.d.bool(forKey: Pref.gaplessAll) { item.tags.gapless = true }
+                if case .problem = item.status {} else { item.status = .ready }
+                groups[gi].items[ii] = item
+            }
+
+            // 5. Куди піде група.
+            decideDestination(gi)
+        }
+
+        if autoProcess {
+            let undecided = groups.flatMap(\.items).filter { $0.include && $0.needsDecision }.count
+            if undecided > 0 {
+                notify("PodDrop", "\(undecided) файл(и) стиснуті з втратами. Відкрий вікно, щоб вирішити, чи додавати їх.")
+            }
+            await processAll()
+        }
+    }
+
+    func decideDestination(_ gi: Int) {
+        let g = groups[gi]
+        switch g.origin {
+        case .folder(let name):
+            // Папка з одним альбомом — це альбом. Інакше — плейлист з назвою папки.
+            groups[gi].destination = g.isSingleAlbum ? .library : .playlist(name)
+            groups[gi].newName = name
+        case .loose:
+            let many = g.items.filter(\.include).count > 1
+            groups[gi].offerPlaylist = many && !g.isSingleAlbum && Pref.d.bool(forKey: Pref.askPlaylistForLoose)
+            groups[gi].destination = .library
+            if groups[gi].newName.isEmpty { groups[gi].newName = "Новий плейлист" }
+        }
+    }
+
+    func removeGroup(_ id: UUID) { groups.removeAll { $0.id == id } }
+    func clearFinishedGroups() {
+        groups.removeAll { g in g.items.allSatisfy { if case .done = $0.status { return true }; return !$0.include } }
+    }
+
+    // MARK: - Обробка: конвертація, теги, «Музика», черга
+
+    func processAll() async {
+        guard !isProcessing else { return }
+        isProcessing = true
+        defer { isProcessing = false; busy = nil; progress = nil; Paths.cleanTemp() }
+
+        let work = groups.indices.flatMap { gi in groups[gi].items.indices.map { (gi, $0) } }
+            .filter { groups[$0.0].items[$0.1].include && groups[$0.0].items[$0.1].status == .ready && !groups[$0.0].items[$0.1].needsDecision }
+        guard !work.isEmpty else { return }
+
+        var added = 0
+        for (n, (gi, ii)) in work.enumerated() {
+            progress = Double(n) / Double(work.count)
+            groups[gi].items[ii].status = .processing
+            let item = groups[gi].items[ii]
+            busy = "Обробляю \(n + 1) з \(work.count): \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
+            do {
+                let rec = try await process(item, destination: groups[gi].destination)
+                db.tracks.append(rec)
+                if case .compilation(let name) = groups[gi].destination {
+                    attachToCompilation(named: name, recordID: rec.id)
+                }
+                groups[gi].items[ii].status = .done
+                added += 1
+            } catch {
+                groups[gi].items[ii].status = .failed(error.localizedDescription)
+                log("Не вдалося обробити «\(item.url.lastPathComponent)»: \(error.localizedDescription)", error: true)
+            }
+            save()
+        }
+        if added > 0 {
+            log("Оброблено і додано в «Музику»: \(added) файл(ів).")
+            notify("PodDrop", "Готово: \(added) трек(ів). \(iPodConnected ? "Закидаю на iPod." : "Чекають у черзі, поки підключиш iPod.")")
+        }
+        if iPodConnected { await syncQueue() }
+    }
+
+    private func process(_ item: ImportItem, destination: ImportDestination) async throws -> TrackRecord {
+        guard let info = item.info else { throw ConversionError.failed("Файл не проаналізовано.") }
+        var tags = item.tags
+        if tags.title.isEmpty { tags.title = item.url.deletingPathExtension().lastPathComponent }
+
+        // Куди класти готовий файл: ~/Music/PodDrop/Виконавець/Альбом/
+        let artistDir = Paths.safeFileName(tags.albumArtist.isEmpty ? (tags.artist.isEmpty ? "Невідомий виконавець" : tags.artist) : tags.albumArtist)
+        let albumDir = Paths.safeFileName(tags.album.isEmpty ? "Без альбому" : tags.album)
+        let dir = Paths.processed.appendingPathComponent(artistDir).appendingPathComponent(albumDir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let prefix = tags.trackNumber > 0 ? String(format: "%02d ", tags.trackNumber) : ""
+        let baseName = Paths.safeFileName(prefix + tags.title)
+
+        let srcExt = item.url.pathExtension.lowercased()
+        var outURL: URL
+        let tempOut = Paths.temp.appendingPathComponent(UUID().uuidString)
+        switch item.kind {
+        case .video:
+            outURL = dir.appendingPathComponent(baseName).appendingPathExtension("m4v")
+            let tmp = tempOut.appendingPathExtension("m4v")
+            try await VideoConverter.convert(input: item.url, output: tmp) { [weak self] p in
+                Task { @MainActor in self?.progress = p }
+            }
+            outURL = Paths.unique(outURL)
+            try FileManager.default.moveItem(at: tmp, to: outURL)
+        default:
+            let wantExt = item.kind == .audiobook ? "m4b" : "m4a"
+            if info.isLossless {
+                let alreadyCD = info.codecName == "ALAC" && info.sampleRate == 44_100 && info.bitDepth == 16
+                let tmp = tempOut.appendingPathExtension(wantExt)
+                if alreadyCD { try AudioConverter.copy(input: item.url, output: tmp) }
+                else { try AudioConverter.convertToALAC(input: item.url, output: tmp) }
+                outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(wantExt))
+                try FileManager.default.moveItem(at: tmp, to: outURL)
+            } else {
+                // Стиснутий файл: перекодування якості не додасть, тож копіюємо як є.
+                let ext = (srcExt == "m4a" || srcExt == "aac" || srcExt == "m4b") ? (item.kind == .audiobook ? "m4b" : "m4a") : srcExt
+                outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(ext))
+                try AudioConverter.copy(input: item.url, output: outURL)
+            }
+        }
+
+        let isMP4 = ["m4a", "m4b", "m4v", "mp4"].contains(outURL.pathExtension.lowercased())
+        if isMP4 {
+            try MP4Tagger.write(tags: tags, cover: item.cover, kind: item.kind, to: outURL)
+        }
+
+        var rec = TrackRecord(tags: tags)
+        rec.kind = item.kind
+        rec.duration = info.duration
+        rec.sourcePath = item.url.path
+        rec.processedPath = outURL.path
+        rec.fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+        rec.musicBrainzRecordingID = item.recordingID
+        rec.musicBrainzReleaseID = item.releaseID
+        rec.lossyWarning = item.qualityWarning
+        if let cover = item.cover { rec.coverFile = ImageUtil.saveCover(cover, name: rec.id.uuidString) }
+        if case .playlist(let name) = destination { rec.playlists = [name] }
+
+        // Додаємо в «Музику». Для mp3 та інших не-MP4 теги й обкладинку ставить сама «Музика».
+        let pid = try await MusicBridge.addToLibrary(path: outURL.path)
+        rec.libraryPersistentID = pid
+        if !isMP4 || item.kind != .music {
+            try? await MusicBridge.setTags(tags, kind: item.kind, pid: pid, onIPod: nil, coverPath: isMP4 ? nil : rec.coverFile)
+        }
+        rec.location = .queued
+        return rec
+    }
+}

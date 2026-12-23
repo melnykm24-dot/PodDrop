@@ -1,0 +1,181 @@
+import Foundation
+
+// MARK: - AcoustID
+
+/// Пошук запису за відбитком. Потрібен безкоштовний ключ програми з acoustid.org (вставляється в Налаштуваннях).
+enum AcoustID {
+    struct Candidate { var recordingID: String; var score: Double; var releaseIDs: [String] }
+
+    private struct Response: Decodable {
+        struct Res: Decodable { let score: Double; let recordings: [Rec]? }
+        struct Rec: Decodable { let id: String; let releases: [Rel]? }
+        struct Rel: Decodable { let id: String }
+        let status: String
+        let results: [Res]?
+    }
+
+    static func lookup(fingerprint: String, duration: Int, key: String) async throws -> [Candidate] {
+        let url = URL.build("https://api.acoustid.org/v2/lookup", [
+            "client": key, "format": "json", "duration": String(duration),
+            "fingerprint": fingerprint, "meta": "recordings releases"
+        ])
+        let r = try await HTTP.shared.json(Response.self, url, minInterval: 0.34)
+        guard r.status == "ok" else { return [] }
+        var out: [Candidate] = []
+        for res in r.results ?? [] where res.score >= 0.5 {
+            for rec in res.recordings ?? [] {
+                out.append(Candidate(recordingID: rec.id, score: res.score, releaseIDs: (rec.releases ?? []).map(\.id)))
+            }
+        }
+        return out.sorted { $0.score > $1.score }
+    }
+}
+
+// MARK: - MusicBrainz
+
+enum MusicBrainz {
+    static let base = "https://musicbrainz.org/ws/2/"
+
+    struct ArtistCredit: Decodable {
+        let name: String
+        let joinphrase: String?
+    }
+    struct Genre: Decodable { let name: String; let count: Int? }
+    struct ReleaseGroup: Decodable {
+        let id: String
+        let primaryType: String?
+        let secondaryTypes: [String]?
+        let genres: [Genre]?
+        enum CodingKeys: String, CodingKey { case id, genres; case primaryType = "primary-type"; case secondaryTypes = "secondary-types" }
+    }
+    struct Recording: Decodable {
+        let id: String
+        let title: String
+        let length: Int?
+        let artistCredit: [ArtistCredit]?
+        let releases: [ReleaseStub]?
+        enum CodingKeys: String, CodingKey { case id, title, length, releases; case artistCredit = "artist-credit" }
+    }
+    struct ReleaseStub: Decodable { let id: String; let title: String?; let status: String?; let date: String? }
+    struct Track: Decodable {
+        let position: Int
+        let title: String
+        let recording: Recording
+        let artistCredit: [ArtistCredit]?
+        enum CodingKeys: String, CodingKey { case position, title, recording; case artistCredit = "artist-credit" }
+    }
+    struct Medium: Decodable { let position: Int; let trackCount: Int; let tracks: [Track]?
+        enum CodingKeys: String, CodingKey { case position, tracks; case trackCount = "track-count" } }
+    struct Release: Decodable {
+        let id: String
+        let title: String
+        let date: String?
+        let status: String?
+        let artistCredit: [ArtistCredit]?
+        let releaseGroup: ReleaseGroup?
+        let media: [Medium]?
+        let genres: [Genre]?
+        enum CodingKeys: String, CodingKey { case id, title, date, status, media, genres
+            case artistCredit = "artist-credit"; case releaseGroup = "release-group" }
+    }
+    struct SearchResult: Decodable { let recordings: [Recording]? }
+
+    static func credit(_ c: [ArtistCredit]?) -> String {
+        (c ?? []).map { $0.name + ($0.joinphrase ?? "") }.joined()
+    }
+
+    private static var cache: [String: Release] = [:]
+    private static let lock = NSLock()
+
+    static func release(_ id: String) async throws -> Release {
+        lock.lock(); let cached = cache[id]; lock.unlock()
+        if let cached { return cached }
+        let url = URL.build(base + "release/\(id)", ["inc": "recordings artist-credits release-groups genres media", "fmt": "json"])
+        let r = try await HTTP.shared.json(Release.self, url, minInterval: 1.05)
+        lock.lock(); cache[id] = r; lock.unlock()
+        return r
+    }
+
+    static func searchRecording(title: String, artist: String) async throws -> [Recording] {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "\"", with: "") }
+        var q = "recording:\"\(esc(title))\""
+        if !artist.isEmpty { q += " AND artist:\"\(esc(artist))\"" }
+        let url = URL.build(base + "recording", ["query": q, "fmt": "json", "limit": "5"])
+        return try await HTTP.shared.json(SearchResult.self, url, minInterval: 1.05).recordings ?? []
+    }
+
+    /// Теги з конкретного релізу для конкретного запису.
+    static func tags(for recordingID: String, in release: Release) -> TrackTags? {
+        for medium in release.media ?? [] {
+            for track in medium.tracks ?? [] where track.recording.id == recordingID {
+                var t = TrackTags()
+                t.title = track.title
+                t.artist = credit(track.artistCredit ?? track.recording.artistCredit)
+                t.album = release.title
+                t.albumArtist = credit(release.artistCredit)
+                t.trackNumber = track.position
+                t.trackCount = medium.trackCount
+                t.discNumber = medium.position
+                t.discCount = release.media?.count ?? 1
+                t.year = String((release.date ?? "").prefix(4))
+                let genres = (release.genres?.isEmpty == false ? release.genres : release.releaseGroup?.genres) ?? []
+                if let g = genres.sorted(by: { ($0.count ?? 0) > ($1.count ?? 0) }).first { t.genre = g.name.capitalized }
+                let various = t.albumArtist.lowercased() == "various artists"
+                let isComp = release.releaseGroup?.secondaryTypes?.contains("Compilation") == true
+                t.compilation = various || (isComp && t.albumArtist != t.artist)
+                return t
+            }
+        }
+        return nil
+    }
+
+    /// Чи «гарний» реліз: офіційний альбом, а не бутлег чи сингл.
+    static func score(_ r: Release) -> Int {
+        var s = 0
+        if r.status == "Official" { s += 4 }
+        if r.releaseGroup?.primaryType == "Album" { s += 3 }
+        if r.releaseGroup?.secondaryTypes?.isEmpty ?? true { s += 1 }
+        return s
+    }
+}
+
+// MARK: - Обкладинки
+
+enum CoverArt {
+    /// Шукає велику обкладинку: Cover Art Archive (MusicBrainz), потім iTunes Search.
+    static func find(releaseID: String?, releaseGroupID: String?, artist: String, album: String) async -> Data? {
+        if let id = releaseID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release/\(id)/front-1200")!) { return d }
+        if let id = releaseGroupID, let d = try? await HTTP.shared.data(URL(string: "https://coverartarchive.org/release-group/\(id)/front-1200")!) { return d }
+        return await iTunes(artist: artist, album: album)
+    }
+
+    static func iTunes(artist: String, album: String) async -> Data? {
+        guard !album.isEmpty else { return nil }
+        struct R: Decodable { struct Item: Decodable { let artworkUrl100: String?; let collectionName: String?; let artistName: String? }; let results: [Item] }
+        let url = URL.build("https://itunes.apple.com/search", ["term": "\(artist) \(album)", "entity": "album", "limit": "5"])
+        guard let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.5) else { return nil }
+        let want = album.normalizedKey
+        let best = r.results.first { ($0.collectionName ?? "").normalizedKey.contains(want) || want.contains(($0.collectionName ?? "").normalizedKey) }
+        guard let art = best?.artworkUrl100, let big = URL(string: art.replacingOccurrences(of: "100x100bb", with: "1200x1200bb")) else { return nil }
+        return try? await HTTP.shared.data(big)
+    }
+}
+
+// MARK: - Тексти пісень
+
+enum Lyrics {
+    /// LRCLIB — відкрита база текстів, без ключа.
+    static func find(artist: String, title: String, album: String, duration: Double) async -> String? {
+        guard !artist.isEmpty, !title.isEmpty else { return nil }
+        struct R: Decodable { let plainLyrics: String?; let instrumental: Bool? }
+        var q = ["artist_name": artist, "track_name": title]
+        if !album.isEmpty { q["album_name"] = album }
+        if duration > 0 { q["duration"] = String(Int(duration.rounded())) }
+        if let r = try? await HTTP.shared.json(R.self, URL.build("https://lrclib.net/api/get", q), minInterval: 0.2),
+           let text = r.plainLyrics, !text.trimmed.isEmpty { return text }
+        // Друга спроба без альбому й тривалості.
+        if let r = try? await HTTP.shared.json(R.self, URL.build("https://lrclib.net/api/get", ["artist_name": artist, "track_name": title]), minInterval: 0.2),
+           let text = r.plainLyrics, !text.trimmed.isEmpty { return text }
+        return nil
+    }
+}

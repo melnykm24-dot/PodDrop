@@ -1,0 +1,36 @@
+#!/bin/bash
+# Збирає PodDrop.app і PodDrop.dmg. Працює на Маку з Xcode або лише з Command Line Tools
+# (xcode-select --install), а також на GitHub Actions.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ARCH="${ARCH:-arm64}"
+OUT="build"
+APP="$OUT/PodDrop.app"
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+echo "==> Компіляція ($ARCH)"
+swift build -c release --arch "$ARCH"
+BIN_DIR="$(swift build -c release --arch "$ARCH" --show-bin-path)"
+
+echo "==> Збираю PodDrop.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN_DIR/PodDrop" "$APP/Contents/MacOS/PodDrop"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+bash scripts/fetch-fpcalc.sh "$APP/Contents/Resources"
+
+echo "==> Підпис (локальний, без Apple ID)"
+codesign --force --deep -s - "$APP"
+
+echo "==> DMG"
+STAGE="$OUT/dmg"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Програми"
+[ -f "docs/Як користуватися.md" ] && cp "docs/Як користуватися.md" "$STAGE/"
+hdiutil create -volname "PodDrop" -srcfolder "$STAGE" -ov -format UDZO "$OUT/PodDrop.dmg"
+rm -rf "$STAGE"
+echo "==> Готово: $OUT/PodDrop.dmg"

@@ -1,0 +1,431 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		3436BAA4242736D5E3016BF4 /* AppState+Compilations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */; };
+		9AA4072E2BC6FA5464A36717 /* AppState+IPod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EBF6315DECA4941931211E0 /* AppState+IPod.swift */; };
+		8A4E5CBB00A200AE9BDAADFD /* AppState+Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */; };
+		71FCCF746D5EA26803A86D87 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */; };
+		B7219C3119D3F84A5344A902 /* PodDropApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F53C24F224A6C83432EE4A1 /* PodDropApp.swift */; };
+		02781E9A4BEAC0359F86FD0A /* StatusItemController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 803735A51B5BEDFD8EAFA7F9 /* StatusItemController.swift */; };
+		D48351AB836B96BBB703B49C /* ImportModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FED0A8785EC4C210BA9B76A /* ImportModels.swift */; };
+		CAA2C9AFF61E97E9E7F89B03 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9F140373739FFE8D5D417C /* Models.swift */; };
+		21BF5FE52EAEB85906675302 /* AudioConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E12D6AD708F924DC42C7177 /* AudioConverter.swift */; };
+		D1D07618A84FA57336DAF956 /* AudioInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B764633A4FBCB07C7D048BD /* AudioInspector.swift */; };
+		7A46F342813E33D5CD1AD73A /* MP4Tagger.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */; };
+		3D57926DC537E0D48BF87062 /* TagReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A023E4A891E152023F94F3 /* TagReader.swift */; };
+		5652417811817C575471E325 /* VideoConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5467FF2819164275012226EA /* VideoConverter.swift */; };
+		F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */; };
+		E9962DBC4876D205BE7B6F25 /* HTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD01C7D43E62013E52206A7 /* HTTP.swift */; };
+		27ABA99D6B3283132385D067 /* IPodMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */; };
+		2DD1B39426BDBCD4A26E9A19 /* MetadataServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60DB791150E2F028C9CFC0D /* MetadataServices.swift */; };
+		45F65567473DEB47F88FE77A /* MusicBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */; };
+		B652FF1E6888FBA077BC2CF3 /* Database.swift in Sources */ = {isa = PBXBuildFile; fileRef = 074BF12723620886DE106B0B /* Database.swift */; };
+		CEF6A3331217C8132161DA67 /* Formatters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76CC2B7BD021CCB9902960D9 /* Formatters.swift */; };
+		3CF5B21FB07F1D572E396A2D /* ImageUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD645A70A5505B1E54CA434D /* ImageUtil.swift */; };
+		16C82CA1D3D9FE2B6E82D009 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF5A0C27198ADF33E64370D /* Preferences.swift */; };
+		72C59AD4695F4FA3822D58C3 /* CompilationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A15D301CD17B3CFD7BA71C6 /* CompilationsView.swift */; };
+		9661CEBCFA93A6799577837D /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9DA290412A5E32A569806C6 /* Components.swift */; };
+		79A64CBC286EA950DC858796 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53DE02FD2C2B923035223A5E /* ContentView.swift */; };
+		F45F59F48D35AA62EFDDA263 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E6C46BDEA916453A65FAD20 /* HistoryView.swift */; };
+		9E3B4D9CEE4BCD090956A131 /* IPodView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA412E67510EC41D05EFD0CD /* IPodView.swift */; };
+		26117E222C6B86F0A642CF54 /* ImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77076176C31376BCEBFBA843 /* ImportView.swift */; };
+		A0F3667ACDBEEEBA95D7450D /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97972D4520F2470036ABEA89 /* QueueView.swift */; };
+		1217CF3D2E755B8758600615 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B463227B366D1D310AF1D4 /* SettingsView.swift */; };
+		67D7D007084360BEA5312C7E /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 80676613BEE8E46347E1DFDE /* AppIcon.icns */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Compilations.swift"; sourceTree = "<group>"; };
+		3EBF6315DECA4941931211E0 /* AppState+IPod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+IPod.swift"; sourceTree = "<group>"; };
+		2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Import.swift"; sourceTree = "<group>"; };
+		C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
+		3F53C24F224A6C83432EE4A1 /* PodDropApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PodDropApp.swift"; sourceTree = "<group>"; };
+		803735A51B5BEDFD8EAFA7F9 /* StatusItemController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatusItemController.swift"; sourceTree = "<group>"; };
+		6FED0A8785EC4C210BA9B76A /* ImportModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImportModels.swift"; sourceTree = "<group>"; };
+		EB9F140373739FFE8D5D417C /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models.swift"; sourceTree = "<group>"; };
+		8E12D6AD708F924DC42C7177 /* AudioConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioConverter.swift"; sourceTree = "<group>"; };
+		6B764633A4FBCB07C7D048BD /* AudioInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioInspector.swift"; sourceTree = "<group>"; };
+		AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MP4Tagger.swift"; sourceTree = "<group>"; };
+		76A023E4A891E152023F94F3 /* TagReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TagReader.swift"; sourceTree = "<group>"; };
+		5467FF2819164275012226EA /* VideoConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoConverter.swift"; sourceTree = "<group>"; };
+		E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Fingerprinter.swift"; sourceTree = "<group>"; };
+		0FD01C7D43E62013E52206A7 /* HTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HTTP.swift"; sourceTree = "<group>"; };
+		B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IPodMonitor.swift"; sourceTree = "<group>"; };
+		E60DB791150E2F028C9CFC0D /* MetadataServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MetadataServices.swift"; sourceTree = "<group>"; };
+		0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MusicBridge.swift"; sourceTree = "<group>"; };
+		074BF12723620886DE106B0B /* Database.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Database.swift"; sourceTree = "<group>"; };
+		76CC2B7BD021CCB9902960D9 /* Formatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Formatters.swift"; sourceTree = "<group>"; };
+		BD645A70A5505B1E54CA434D /* ImageUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageUtil.swift"; sourceTree = "<group>"; };
+		3AF5A0C27198ADF33E64370D /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Preferences.swift"; sourceTree = "<group>"; };
+		8A15D301CD17B3CFD7BA71C6 /* CompilationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CompilationsView.swift"; sourceTree = "<group>"; };
+		B9DA290412A5E32A569806C6 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Components.swift"; sourceTree = "<group>"; };
+		53DE02FD2C2B923035223A5E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ContentView.swift"; sourceTree = "<group>"; };
+		4E6C46BDEA916453A65FAD20 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HistoryView.swift"; sourceTree = "<group>"; };
+		EA412E67510EC41D05EFD0CD /* IPodView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IPodView.swift"; sourceTree = "<group>"; };
+		77076176C31376BCEBFBA843 /* ImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImportView.swift"; sourceTree = "<group>"; };
+		97972D4520F2470036ABEA89 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QueueView.swift"; sourceTree = "<group>"; };
+		F6B463227B366D1D310AF1D4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView.swift"; sourceTree = "<group>"; };
+		0B8FE8C58B23D2288819C897 /* PodDrop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PodDrop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		80676613BEE8E46347E1DFDE /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		FA685967BAA69CB4A9C14425 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		8A854F1F5A507C723E5AFCE8 /* PodDrop.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PodDrop.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DAF6AA633395B1B76148E35B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2B731CEFC6751AAE0EC69B98 = {
+			isa = PBXGroup;
+			children = (
+				D8DBA3F9900DD17689CA0C4D /* PodDrop */,
+				307A90002D1285ED8C05A9E0 /* Resources */,
+				86024CAD1E83101D97359D73 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0B8FE8C58B23D2288819C897 /* PodDrop.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		307A90002D1285ED8C05A9E0 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				80676613BEE8E46347E1DFDE /* AppIcon.icns */,
+				FA685967BAA69CB4A9C14425 /* Info.plist */,
+				8A854F1F5A507C723E5AFCE8 /* PodDrop.entitlements */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		D8DBA3F9900DD17689CA0C4D /* PodDrop */ = {
+			isa = PBXGroup;
+			children = (
+				6CB77480E0F0214B7AC1764B /* App */,
+				BDA0940AFB400B2D73EDE989 /* Models */,
+				DAA567A951257DAF264D1BB5 /* Processing */,
+				356CD26186F71FDDA8D2AB4D /* Services */,
+				019B9BAC97A2DBC40D49B7A3 /* Storage */,
+				658044471708919514537CCF /* Util */,
+				91B42EC8C07BA594F68CC4BF /* Views */,
+			);
+			path = Sources/PodDrop;
+			sourceTree = "<group>";
+		};
+		6CB77480E0F0214B7AC1764B /* App */ = {
+			isa = PBXGroup;
+			children = (
+				DA843F7954DC0DFE8869CDAC /* AppState+Compilations.swift */,
+				3EBF6315DECA4941931211E0 /* AppState+IPod.swift */,
+				2D187D1B83E7CFE0762A7030 /* AppState+Import.swift */,
+				C97B9F19BA69A5FBCBCBDA96 /* AppState.swift */,
+				3F53C24F224A6C83432EE4A1 /* PodDropApp.swift */,
+				803735A51B5BEDFD8EAFA7F9 /* StatusItemController.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		BDA0940AFB400B2D73EDE989 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				6FED0A8785EC4C210BA9B76A /* ImportModels.swift */,
+				EB9F140373739FFE8D5D417C /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		DAA567A951257DAF264D1BB5 /* Processing */ = {
+			isa = PBXGroup;
+			children = (
+				8E12D6AD708F924DC42C7177 /* AudioConverter.swift */,
+				6B764633A4FBCB07C7D048BD /* AudioInspector.swift */,
+				AC2CB1C16FE43404ABD67D10 /* MP4Tagger.swift */,
+				76A023E4A891E152023F94F3 /* TagReader.swift */,
+				5467FF2819164275012226EA /* VideoConverter.swift */,
+			);
+			path = Processing;
+			sourceTree = "<group>";
+		};
+		356CD26186F71FDDA8D2AB4D /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */,
+				0FD01C7D43E62013E52206A7 /* HTTP.swift */,
+				B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */,
+				E60DB791150E2F028C9CFC0D /* MetadataServices.swift */,
+				0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		019B9BAC97A2DBC40D49B7A3 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				074BF12723620886DE106B0B /* Database.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
+		658044471708919514537CCF /* Util */ = {
+			isa = PBXGroup;
+			children = (
+				76CC2B7BD021CCB9902960D9 /* Formatters.swift */,
+				BD645A70A5505B1E54CA434D /* ImageUtil.swift */,
+				3AF5A0C27198ADF33E64370D /* Preferences.swift */,
+			);
+			path = Util;
+			sourceTree = "<group>";
+		};
+		91B42EC8C07BA594F68CC4BF /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				8A15D301CD17B3CFD7BA71C6 /* CompilationsView.swift */,
+				B9DA290412A5E32A569806C6 /* Components.swift */,
+				53DE02FD2C2B923035223A5E /* ContentView.swift */,
+				4E6C46BDEA916453A65FAD20 /* HistoryView.swift */,
+				EA412E67510EC41D05EFD0CD /* IPodView.swift */,
+				77076176C31376BCEBFBA843 /* ImportView.swift */,
+				97972D4520F2470036ABEA89 /* QueueView.swift */,
+				F6B463227B366D1D310AF1D4 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* PodDrop */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 84BD75DECF42B745CB4F39AA /* Build configuration list for PBXNativeTarget "PodDrop" */;
+			buildPhases = (
+				0F78FE532035D122ED352DBA /* Sources */,
+				DAF6AA633395B1B76148E35B /* Frameworks */,
+				943E4BBD9B51C81965501BA3 /* Resources */,
+				F70473819CF7A2F85109210F /* Fetch fpcalc */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PodDrop;
+			productName = PodDrop;
+			productReference = 0B8FE8C58B23D2288819C897 /* PodDrop.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+			};
+			buildConfigurationList = C33C66E28B3501D071CFB88C /* Build configuration list for PBXProject "PodDrop" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = uk;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				uk,
+				Base,
+			);
+			mainGroup = 2B731CEFC6751AAE0EC69B98;
+			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* PodDrop */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		943E4BBD9B51C81965501BA3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				67D7D007084360BEA5312C7E /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F70473819CF7A2F85109210F /* Fetch fpcalc */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Fetch fpcalc";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "if [ ! -x \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/fpcalc\" ]; then bash \"${SRCROOT}/scripts/fetch-fpcalc.sh\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"; fi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0F78FE532035D122ED352DBA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3436BAA4242736D5E3016BF4 /* AppState+Compilations.swift in Sources */,
+				9AA4072E2BC6FA5464A36717 /* AppState+IPod.swift in Sources */,
+				8A4E5CBB00A200AE9BDAADFD /* AppState+Import.swift in Sources */,
+				71FCCF746D5EA26803A86D87 /* AppState.swift in Sources */,
+				B7219C3119D3F84A5344A902 /* PodDropApp.swift in Sources */,
+				02781E9A4BEAC0359F86FD0A /* StatusItemController.swift in Sources */,
+				D48351AB836B96BBB703B49C /* ImportModels.swift in Sources */,
+				CAA2C9AFF61E97E9E7F89B03 /* Models.swift in Sources */,
+				21BF5FE52EAEB85906675302 /* AudioConverter.swift in Sources */,
+				D1D07618A84FA57336DAF956 /* AudioInspector.swift in Sources */,
+				7A46F342813E33D5CD1AD73A /* MP4Tagger.swift in Sources */,
+				3D57926DC537E0D48BF87062 /* TagReader.swift in Sources */,
+				5652417811817C575471E325 /* VideoConverter.swift in Sources */,
+				F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */,
+				E9962DBC4876D205BE7B6F25 /* HTTP.swift in Sources */,
+				27ABA99D6B3283132385D067 /* IPodMonitor.swift in Sources */,
+				2DD1B39426BDBCD4A26E9A19 /* MetadataServices.swift in Sources */,
+				45F65567473DEB47F88FE77A /* MusicBridge.swift in Sources */,
+				B652FF1E6888FBA077BC2CF3 /* Database.swift in Sources */,
+				CEF6A3331217C8132161DA67 /* Formatters.swift in Sources */,
+				3CF5B21FB07F1D572E396A2D /* ImageUtil.swift in Sources */,
+				16C82CA1D3D9FE2B6E82D009 /* Preferences.swift in Sources */,
+				72C59AD4695F4FA3822D58C3 /* CompilationsView.swift in Sources */,
+				9661CEBCFA93A6799577837D /* Components.swift in Sources */,
+				79A64CBC286EA950DC858796 /* ContentView.swift in Sources */,
+				F45F59F48D35AA62EFDDA263 /* HistoryView.swift in Sources */,
+				9E3B4D9CEE4BCD090956A131 /* IPodView.swift in Sources */,
+				26117E222C6B86F0A642CF54 /* ImportView.swift in Sources */,
+				A0F3667ACDBEEEBA95D7450D /* QueueView.swift in Sources */,
+				1217CF3D2E755B8758600615 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		2D53B50AE2273FABAAF8B8FA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				GCC_OPTIMIZATION_LEVEL = 0;
+			};
+			name = Debug;
+		};
+		D4B2141B77146EF47E948847 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		FA7C752E798F561D7D156D98 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.poddrop.PodDrop;
+				PRODUCT_NAME = PodDrop;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		22F75101C717335ACF4089A0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.poddrop.PodDrop;
+				PRODUCT_NAME = PodDrop;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C33C66E28B3501D071CFB88C /* Build configuration list for PBXProject "PodDrop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D53B50AE2273FABAAF8B8FA /* Debug */,
+				D4B2141B77146EF47E948847 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		84BD75DECF42B745CB4F39AA /* Build configuration list for PBXNativeTarget "PodDrop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FA7C752E798F561D7D156D98 /* Debug */,
+				22F75101C717335ACF4089A0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

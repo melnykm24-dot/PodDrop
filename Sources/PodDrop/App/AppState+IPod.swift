@@ -1,0 +1,189 @@
+import Foundation
+import AppKit
+
+extension AppState {
+    func iPodChanged(_ name: String?) async {
+        let was = iPodName
+        iPodName = name
+        if let name, was == nil {
+            log("Підключено iPod «\(name)».")
+            await refreshIPod()
+            await applyPendingTagSync()
+            if Pref.d.bool(forKey: Pref.autoSyncOnConnect), !queued.isEmpty { await syncQueue() }
+        } else if name == nil, let was {
+            log("iPod «\(was)» відключено.")
+        }
+    }
+
+    // MARK: - Читання iPod і зіставлення з базою
+
+    func refreshIPod() async {
+        guard iPodConnected else { return }
+        busy = "Читаю вміст iPod…"
+        defer { busy = nil }
+        do {
+            var snap = try await MusicBridge.snapshot()
+            match(&snap)
+            db.lastSnapshot = snap
+            save()
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    /// Шукає кожен трек iPod у базі програми: за ID, а як ні — за назвою, виконавцем і тривалістю.
+    func match(_ snap: inout IPodSnapshot) {
+        var byPID: [String: Int] = [:]
+        var byKey: [String: [Int]] = [:]
+        for (i, r) in db.tracks.enumerated() {
+            if let p = r.iPodPersistentID { byPID[p] = i }
+            byKey[(r.tags.title + "|" + r.tags.artist).normalizedKey, default: []].append(i)
+        }
+        var seen = Set<UUID>()
+        for ti in snap.tracks.indices {
+            let t = snap.tracks[ti]
+            var idx = byPID[t.persistentID]
+            if idx == nil {
+                idx = byKey[(t.name + "|" + t.artist).normalizedKey]?.first { i in
+                    !seen.contains(db.tracks[i].id) && (db.tracks[i].duration == 0 || abs(db.tracks[i].duration - t.duration) <= 3)
+                }
+            }
+            guard let i = idx else { continue }
+            seen.insert(db.tracks[i].id)
+            snap.tracks[ti].matchedRecordID = db.tracks[i].id
+            db.tracks[i].iPodPersistentID = t.persistentID
+            db.tracks[i].location = .onIPod
+            db.tracks[i].playlists = snap.playlists.filter { $0.trackIDs.contains(t.persistentID) }.map(\.name)
+        }
+        // Що раніше було на iPod, а тепер зникло.
+        for i in db.tracks.indices where db.tracks[i].location == .onIPod && !seen.contains(db.tracks[i].id) {
+            db.tracks[i].iPodPersistentID = nil
+            if let p = db.tracks[i].processedPath, FileManager.default.fileExists(atPath: p) {
+                db.tracks[i].location = .onlyMac
+            } else {
+                db.tracks[i].location = .failed
+                db.tracks[i].lastError = "Трека вже немає ні на iPod, ні на Маку."
+            }
+        }
+    }
+
+    // MARK: - Черга → iPod
+
+    func syncQueue() async {
+        guard !isSyncing else { return }
+        guard let source = iPodName else { alert = "Підключи iPod, і черга закинеться сама."; return }
+        let items = queued.filter { $0.libraryPersistentID != nil }
+        guard !items.isEmpty else { return }
+        if let free = db.lastSnapshot?.freeSpace, free > 0, queuedSize > free - 200_000_000 {
+            fail("На iPod не вистачає місця: треба \(Fmt.bytes(queuedSize)), вільно \(Fmt.bytes(free)).")
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false; busy = nil; progress = nil }
+
+        var copied = 0
+        for (n, rec) in items.enumerated() {
+            busy = "Закидаю на iPod \(n + 1) з \(items.count): \(rec.displayTitle)"
+            progress = Double(n) / Double(items.count)
+            do {
+                let pid = try await MusicBridge.copyToIPod(libraryPID: rec.libraryPersistentID!, source: source, playlists: rec.playlists)
+                update(rec.id) { $0.iPodPersistentID = pid; $0.lastError = nil }
+                copied += 1
+            } catch {
+                update(rec.id) { $0.lastError = error.localizedDescription }
+                log("Не вдалося закинути «\(rec.displayTitle)»: \(error.localizedDescription)", error: true)
+            }
+        }
+        save()
+        // Перевіряємо, що все справді на iPod, і тільки тоді прибираємо з Мака.
+        await refreshIPod()
+        let verified = items.filter { record($0.id)?.location == .onIPod }
+        log("На iPod закинуто і перевірено: \(verified.count) з \(items.count).")
+        if Pref.d.bool(forKey: Pref.autoDeleteAfterVerify) {
+            for rec in verified { await removeFromMac(rec.id) }
+        }
+        save()
+        if copied > 0 { notify("PodDrop", "На iPod: \(verified.count) трек(ів).") }
+    }
+
+    /// Прибирає файли з Мака (у Кошик, тож їх можна повернути).
+    func removeFromMac(_ id: UUID) async {
+        guard let rec = record(id) else { return }
+        var trashed: [String] = []
+        if Pref.d.bool(forKey: Pref.removeFromMusicLibrary), let pid = rec.libraryPersistentID {
+            let musicCopy = await MusicBridge.libraryLocation(pid: pid)
+            try? await MusicBridge.deleteFromLibrary(pid: pid)
+            if let m = musicCopy, m != rec.processedPath { trashed.append(m) }
+            update(id) { $0.libraryPersistentID = nil }
+        }
+        if let p = rec.processedPath { trashed.append(p) }
+        if Pref.d.bool(forKey: Pref.trashOriginals), let s = rec.sourcePath { trashed.append(s) }
+        for path in trashed where FileManager.default.fileExists(atPath: path) {
+            try? FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+        }
+        update(id) { $0.processedPath = nil }
+    }
+
+    func enqueue(_ ids: [UUID]) {
+        for id in ids { update(id) { if $0.libraryPersistentID != nil { $0.location = .queued } } }
+        save()
+        if iPodConnected { Task { await syncQueue() } }
+    }
+
+    // MARK: - Дії у вікні iPod
+
+    func ensureRecord(for t: IPodTrack) -> UUID {
+        if let id = t.matchedRecordID, record(id) != nil { return id }
+        var tags = TrackTags()
+        tags.title = t.name; tags.artist = t.artist; tags.album = t.album; tags.albumArtist = t.albumArtist; tags.compilation = t.compilation
+        var rec = TrackRecord(tags: tags)
+        rec.duration = t.duration
+        rec.fileSize = t.size
+        rec.iPodPersistentID = t.persistentID
+        rec.location = .onIPod
+        db.tracks.append(rec)
+        if let si = db.lastSnapshot?.tracks.firstIndex(where: { $0.persistentID == t.persistentID }) {
+            db.lastSnapshot?.tracks[si].matchedRecordID = rec.id
+        }
+        save()
+        return rec.id
+    }
+
+    func iPodAction(_ title: String, _ body: @escaping (String) async throws -> Void) async {
+        guard let source = iPodName else { alert = "Ці зміни можна робити лише з підключеним iPod."; return }
+        busy = title
+        do { try await body(source) } catch { fail(error.localizedDescription) }
+        busy = nil
+        await refreshIPod()
+    }
+
+    func moveTrack(_ pid: String, from: String?, to: String) async {
+        await iPodAction("Переношу трек у «\(to)»…") { src in
+            try await MusicBridge.addToPlaylist(pid: pid, playlist: to, source: src)
+            if let from { try await MusicBridge.removeFromPlaylist(pid: pid, playlist: from, source: src) }
+        }
+    }
+
+    func removeFromPlaylist(_ pid: String, playlist: String) async {
+        await iPodAction("Прибираю з плейлиста…") { src in try await MusicBridge.removeFromPlaylist(pid: pid, playlist: playlist, source: src) }
+    }
+
+    func deleteFromIPod(_ pids: [String]) async {
+        await iPodAction("Видаляю з iPod…") { src in
+            for p in pids { try await MusicBridge.deleteFromIPod(pid: p, source: src) }
+        }
+        log("Видалено з iPod: \(pids.count) трек(ів).")
+    }
+
+    func createIPodPlaylist(_ name: String) async {
+        await iPodAction("Створюю плейлист…") { src in try await MusicBridge.createPlaylist(name, source: src) }
+    }
+
+    func deleteIPodPlaylist(_ name: String) async {
+        await iPodAction("Видаляю плейлист…") { src in try await MusicBridge.deletePlaylist(name, source: src) }
+    }
+
+    func renameIPodPlaylist(_ name: String, to new: String) async {
+        await iPodAction("Перейменовую плейлист…") { src in try await MusicBridge.renamePlaylist(name, to: new, source: src) }
+    }
+}

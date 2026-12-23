@@ -1,0 +1,24 @@
+name: Зібрати PodDrop
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Версія Swift
+        run: swift --version
+      - name: Зібрати програму і DMG
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/build-app.sh
+      - name: Викласти DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: PodDrop-dmg
+          path: build/PodDrop.dmg
+          retention-days: 30
