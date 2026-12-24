@@ -2,6 +2,18 @@ import Foundation
 import AppKit
 
 extension AppState {
+    /// iPod з'явився чи зник як диск (незалежно від «Музики»).
+    func iPodDiskChanged(_ url: URL?) async {
+        let was = iPodDisk
+        iPodDisk = url
+        if let url, was == nil {
+            log("Диск iPod «\(url.lastPathComponent)» підключено.")
+            if iPodName == nil { await refreshIPod() }
+        } else if url == nil, was != nil {
+            log("Диск iPod відключено.")
+        }
+    }
+
     func iPodChanged(_ name: String?) async {
         let was = iPodName
         iPodName = name
@@ -59,6 +71,19 @@ extension AppState {
         guard iPodConnected else { return }
         busy = "Читаю вміст iPod…"
         defer { busy = nil }
+        // Без «Музики» читаємо базу прямо з диска iPod.
+        if iPodName == nil, let vol = iPodDisk {
+            do {
+                var snap = try IPodDatabase.snapshot(volume: vol)
+                match(&snap)
+                db.lastSnapshot = snap
+                lastDBRead = IPodDatabase.modificationDate(vol)
+                save()
+            } catch {
+                fail(error.localizedDescription)
+            }
+            return
+        }
         do {
             var snap = try await MusicBridge.snapshot()
             match(&snap)
@@ -109,6 +134,7 @@ extension AppState {
 
     func syncQueue() async {
         guard !isSyncing else { return }
+        if iPodName == nil, iPodDisk != nil { await prepareManualTransfer(); return }
         guard let source = iPodName else { alert = "Підключи iPod, і черга закинеться сама."; return }
         let items = queued.filter { $0.libraryPersistentID != nil }
         guard !items.isEmpty else { return }
@@ -142,6 +168,52 @@ extension AppState {
         }
         save()
         if copied > 0 { notify("PodDrop", "На iPod: \(verified.count) трек(ів).") }
+    }
+
+    // MARK: - Закидання без доступу «Музики» до iPod
+
+    static let transferPlaylist = "PodDrop → iPod"
+
+    /// «Музика» не дає програмі писати на iPod, тож готуємо плейлист у «Музиці», а перетягує його Paul.
+    /// Потім програма сама читає базу iPod з диска, перевіряє, що треки там, і прибирає їх з Мака.
+    func prepareManualTransfer() async {
+        let items = queued.filter { $0.libraryPersistentID != nil }
+        guard !items.isEmpty else { return }
+        if let free = db.lastSnapshot?.freeSpace, free > 0, queuedSize > free - 200_000_000 {
+            fail("На iPod не вистачає місця: треба \(Fmt.bytes(queuedSize)), вільно \(Fmt.bytes(free)).")
+            return
+        }
+        busy = "Готую плейлист для iPod у «Музиці»…"
+        defer { busy = nil }
+        do {
+            try await MusicBridge.prepareTransferPlaylist(name: Self.transferPlaylist, pids: items.compactMap(\.libraryPersistentID))
+            transferPending = true
+            log("Плейлист «\(Self.transferPlaylist)» готовий: \(items.count) трек(ів). Перетягни його треки на iPod у «Музиці».")
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    /// Після перетягування: читаємо базу з диска, позначаємо, що вже на iPod, і прибираємо з Мака.
+    func verifyManualTransfer() async {
+        let before = queued.map(\.id)
+        await refreshIPod()
+        let verified = before.filter { record($0)?.location == .onIPod }
+        let left = before.count - verified.count
+        log("Перевірено на iPod: \(verified.count) з \(before.count).")
+        if Pref.d.bool(forKey: Pref.autoDeleteAfterVerify) {
+            for id in verified { await removeFromMac(id) }
+        }
+        if left == 0 {
+            transferPending = false
+            try? await MusicBridge.deletePlaylistInLibrary(Self.transferPlaylist)
+            if !verified.isEmpty { notify("PodDrop", "На iPod: \(verified.count) трек(ів).") }
+        } else if !verified.isEmpty {
+            alert = "На iPod уже \(verified.count), ще \(left) не видно. Перетягни решту і перевір ще раз."
+        } else {
+            alert = "Поки жодного трека з черги на iPod не видно. Перетягни їх на iPod у «Музиці» і перевір ще раз."
+        }
+        save()
     }
 
     /// Прибирає файли з Мака (у Кошик, тож їх можна повернути).
@@ -273,7 +345,12 @@ extension AppState {
     }
 
     func iPodAction(_ title: String, _ body: @escaping (String) async throws -> Void) async {
-        guard let source = iPodName else { alert = "Ці зміни можна робити лише з підключеним iPod."; return }
+        guard let source = iPodName else {
+            alert = iPodDisk != nil
+                ? "«Музика» не дає програмам змінювати iPod на сучасній macOS. Це можна зробити в самій «Музиці»: вибери iPod у бічній панелі."
+                : "Ці зміни можна робити лише з підключеним iPod."
+            return
+        }
         busy = title
         do { try await body(source) } catch { fail(error.localizedDescription) }
         busy = nil

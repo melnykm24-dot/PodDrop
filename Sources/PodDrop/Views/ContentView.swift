@@ -81,7 +81,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             Circle().fill(state.iPodConnected ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 1) {
-                Text(state.iPodName ?? "iPod не підключено").font(.caption.bold()).lineLimit(1)
+                Text(state.iPodName ?? state.iPodDisk?.lastPathComponent ?? "iPod не підключено").font(.caption.bold()).lineLimit(1)
                 if let snap = state.db.lastSnapshot {
                     Text("вільно \(Fmt.bytes(snap.freeSpace))").font(.caption2).foregroundStyle(.secondary)
                 }

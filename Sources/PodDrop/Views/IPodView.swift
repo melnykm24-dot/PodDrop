@@ -31,7 +31,7 @@ struct IPodView: View {
 
     var snap: IPodSnapshot? { state.db.lastSnapshot }
     var currentPlaylist: String? { if case .playlist(let p) = scope { return p }; return nil }
-    var canEdit: Bool { state.iPodConnected && !state.isSyncing }
+    var canEdit: Bool { state.canEditIPod && !state.isSyncing }
 
     var body: some View {
         HSplitView {
@@ -127,8 +127,8 @@ struct IPodView: View {
             HStack {
                 Image(systemName: "ipod").font(.system(size: 30))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(snap?.name ?? state.iPodName ?? "iPod").font(.title2.bold())
-                    Text(state.iPodConnected ? "Підключено. Перетягуй треки на плейлисти й збірки зліва." :
+                    Text(snap?.name ?? state.iPodName ?? state.iPodDisk?.lastPathComponent ?? "iPod").font(.title2.bold())
+                    Text(state.canEditIPod ? "Підключено. Перетягуй треки на плейлисти й збірки зліва." : state.iPodConnected ? "Підключено як диск: вміст видно, зміни — через «Музику»." :
                             (snap == nil ? "Ще жодного разу не підключався." : "Не підключено. Видно список з останнього підключення, змінювати можна, коли iPod підключений."))
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -138,6 +138,15 @@ struct IPodView: View {
                     .help("Оновити (⌘R)").disabled(!state.iPodConnected)
             }
             SpaceMeter(adding: state.queuedSize)
+            if state.iPodConnected && !state.canEditIPod {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor)
+                    Text("iPod підключено як диск. Його вміст програма читає прямо з iPod. Змінювати iPod на сучасній macOS може лише «Музика», тому закидаєш треки перетягуванням: у «Черзі» натисни «Підготувати для iPod», далі все перевіряється й прибирається з Мака само. Видаляти й переносити треки на самому iPod — у «Музиці», вибравши iPod у бічній панелі.")
+                        .font(.callout)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
+            }
             if !state.iPodConnected {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {

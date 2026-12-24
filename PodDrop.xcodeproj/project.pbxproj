@@ -23,6 +23,7 @@
 		5652417811817C575471E325 /* VideoConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5467FF2819164275012226EA /* VideoConverter.swift */; };
 		F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */; };
 		E9962DBC4876D205BE7B6F25 /* HTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD01C7D43E62013E52206A7 /* HTTP.swift */; };
+		4C92D8A6D320643BFE30751C /* IPodDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 482D51B638B79CF4B09E76D1 /* IPodDatabase.swift */; };
 		27ABA99D6B3283132385D067 /* IPodMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */; };
 		2DD1B39426BDBCD4A26E9A19 /* MetadataServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60DB791150E2F028C9CFC0D /* MetadataServices.swift */; };
 		45F65567473DEB47F88FE77A /* MusicBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */; };
@@ -59,6 +60,7 @@
 		5467FF2819164275012226EA /* VideoConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoConverter.swift"; sourceTree = "<group>"; };
 		E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Fingerprinter.swift"; sourceTree = "<group>"; };
 		0FD01C7D43E62013E52206A7 /* HTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HTTP.swift"; sourceTree = "<group>"; };
+		482D51B638B79CF4B09E76D1 /* IPodDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IPodDatabase.swift"; sourceTree = "<group>"; };
 		B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IPodMonitor.swift"; sourceTree = "<group>"; };
 		E60DB791150E2F028C9CFC0D /* MetadataServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MetadataServices.swift"; sourceTree = "<group>"; };
 		0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MusicBridge.swift"; sourceTree = "<group>"; };
@@ -173,6 +175,7 @@
 			children = (
 				E1DA733971D44761BFA8CB2E /* Fingerprinter.swift */,
 				0FD01C7D43E62013E52206A7 /* HTTP.swift */,
+				482D51B638B79CF4B09E76D1 /* IPodDatabase.swift */,
 				B2BCA53987DCD89AFBBEF376 /* IPodMonitor.swift */,
 				E60DB791150E2F028C9CFC0D /* MetadataServices.swift */,
 				0959B8FB7C0836CDE6E40879 /* MusicBridge.swift */,
@@ -313,6 +316,7 @@
 				5652417811817C575471E325 /* VideoConverter.swift in Sources */,
 				F9133C018464EA180CFA9B98 /* Fingerprinter.swift in Sources */,
 				E9962DBC4876D205BE7B6F25 /* HTTP.swift in Sources */,
+				4C92D8A6D320643BFE30751C /* IPodDatabase.swift in Sources */,
 				27ABA99D6B3283132385D067 /* IPodMonitor.swift in Sources */,
 				2DD1B39426BDBCD4A26E9A19 /* MetadataServices.swift in Sources */,
 				45F65567473DEB47F88FE77A /* MusicBridge.swift in Sources */,

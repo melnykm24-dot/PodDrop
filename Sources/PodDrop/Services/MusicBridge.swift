@@ -295,6 +295,33 @@ enum MusicBridge {
         """)
     }
 
+    /// Плейлист у бібліотеці «Музики» з треками для перетягування на iPod. Відкриває його в «Музиці».
+    static func prepareTransferPlaylist(name: String, pids: [String]) async throws {
+        let list = pids.map { q($0) }.joined(separator: ", ")
+        _ = try await runAppleScript("""
+        tell application "Music"
+            if not (exists user playlist \(q(name))) then make new user playlist with properties {name:\(q(name))}
+            set pl to user playlist \(q(name))
+            delete every track of pl
+            repeat with pid in {\(list)}
+                try
+                    duplicate (first track of library playlist 1 whose persistent ID is (pid as text)) to pl
+                end try
+            end repeat
+            activate
+            reveal pl
+        end tell
+        """)
+    }
+
+    static func deletePlaylistInLibrary(_ name: String) async throws {
+        _ = try await runAppleScript("""
+        tell application "Music"
+            if exists user playlist \(q(name)) then delete user playlist \(q(name))
+        end tell
+        """)
+    }
+
     // MARK: - Дії на iPod
 
     /// Копіює трек з бібліотеки на iPod і (за потреби) кладе в плейлисти на iPod. Повертає ID копії на iPod.

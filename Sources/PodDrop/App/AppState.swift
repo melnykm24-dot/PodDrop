@@ -37,6 +37,11 @@ final class AppState: ObservableObject {
     @Published var busy: String?            // що зараз робиться (показується внизу)
     @Published var progress: Double?
     @Published var iPodName: String?
+    /// Диск iPod (видно завжди, навіть коли «Музика» не віддає iPod програмі).
+    @Published var iPodDisk: URL?
+    /// Плейлист для перетягування готовий, чекаємо, поки треки з'являться на iPod.
+    @Published var transferPending = false
+    var lastDBRead: Date?
     /// Остання помилка «Музики» при пошуку iPod (наприклад, немає дозволу).
     @Published var musicError: String?
     @Published var iPodDiagnostics: String?
@@ -50,7 +55,9 @@ final class AppState: ObservableObject {
     /// Дія SwiftUI, що відкриває головне вікно (запам'ятовується, коли вікно з'являється).
     var openMainWindow: (() -> Void)?
 
-    var iPodConnected: Bool { iPodName != nil }
+    var iPodConnected: Bool { iPodName != nil || iPodDisk != nil }
+    /// Чи можна змінювати iPod з програми (через «Музику»).
+    var canEditIPod: Bool { iPodName != nil }
     let store = Database()
     var monitor: IPodMonitor?
 
@@ -70,6 +77,17 @@ final class AppState: ObservableObject {
         log("PodDrop запущено (\(Self.versionString)).")
         monitor = IPodMonitor { [weak self] name in
             Task { @MainActor in await self?.iPodChanged(name) }
+        }
+        // Диск iPod: перевіряємо раз на 5 секунд; якщо база на iPod змінилась (після перетягування) — перечитуємо.
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let vol = IPodMonitor.iPodVolume()
+                if vol != self.iPodDisk { await self.iPodDiskChanged(vol) }
+                if let vol, self.iPodName == nil, let m = IPodDatabase.modificationDate(vol), m != self.lastDBRead, !self.isSyncing {
+                    if self.transferPending { await self.verifyManualTransfer() } else { await self.refreshIPod() }
+                }
+            }
         }
         monitor?.start()
         // Одразу просимо дозвіл керувати «Музикою», щоб запит macOS з'явився від PodDrop, а не мовчки відмовив.

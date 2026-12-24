@@ -23,11 +23,28 @@ struct QueueView: View {
                 Spacer()
                 Button {
                     Task { await state.syncQueue() }
-                } label: { Label("Закинути зараз", systemImage: "arrow.down.to.line") }
+                } label: { Label(state.canEditIPod || !state.iPodConnected ? "Закинути зараз" : "Підготувати для iPod", systemImage: "arrow.down.to.line") }
                 .buttonStyle(.borderedProminent)
                 .disabled(!state.iPodConnected || state.queued.isEmpty || state.isSyncing)
             }
             .padding(16)
+
+            if state.transferPending {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Залишився один крок у «Музиці»", systemImage: "hand.point.right.fill").font(.headline)
+                    Text("1. У «Музиці» відкрито плейлист «\(AppState.transferPlaylist)».\n2. Натисни в ньому ⌘A, щоб вибрати всі треки.\n3. Перетягни їх на iPod у бічній панелі «Музики».\nКоли копіювання закінчиться, PodDrop сам побачить треки на iPod, позначить їх і прибере з Мака.")
+                        .font(.callout)
+                    HStack {
+                        Button("Відкрити «Музику»") { Task { await state.prepareManualTransfer() } }
+                        Button("Перевірити, що закинулось") { Task { await state.verifyManualTransfer() } }
+                            .buttonStyle(.borderedProminent)
+                        Button("Скасувати") { state.transferPending = false }
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.1)))
+                .padding(.horizontal, 16).padding(.bottom, 10)
+            }
 
             SpaceMeter(adding: state.queuedSize).padding(.horizontal, 16).padding(.bottom, 10)
 
