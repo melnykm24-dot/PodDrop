@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import CoreServices
 
 enum MusicBridgeError: LocalizedError {
     case script(String)
@@ -91,9 +93,48 @@ enum MusicBridge {
     """
 
     static func iPodSourceName() async -> String? {
+        (try? await findIPod(volumeName: IPodMonitor.iPodVolume()?.lastPathComponent)) ?? nil
+    }
+
+    /// Шукає iPod серед джерел «Музики». Якщо за типом не знайшовся, пробує джерело з назвою диска iPod.
+    /// Кидає помилку, якщо «Музика» не відповідає (наприклад, немає дозволу).
+    static func findIPod(volumeName: String?) async throws -> String? {
         let script = findSourceJS + "\nsrc === null ? '' : src.name();"
-        guard let name = try? await runJXA(script), !name.isEmpty else { return nil }
-        return name
+        let name = try await runJXA(script)
+        if !name.isEmpty { return name }
+        if let v = volumeName, !v.isEmpty {
+            let exists = try await runAppleScript("""
+            tell application "Music"
+                if exists source \(q(v)) then return "yes"
+            end tell
+            return "no"
+            """)
+            if exists == "yes" { return v }
+        }
+        return nil
+    }
+
+    /// Список джерел «Музики» з їхніми типами — для діагностики.
+    static func listSources() async throws -> String {
+        try await runJXA("""
+        const Music = Application('Music');
+        Music.sources().map(s => { let k = '?'; try { k = s.kind(); } catch (e) {} return s.name() + ' (' + k + ')'; }).join(', ');
+        """)
+    }
+
+    enum Permission { case granted, denied, notRunning, unknown(Int32) }
+
+    /// Дозвіл керувати «Музикою» (Конфіденційність і безпека → Автоматизація). ask: показати запит macOS.
+    static func automationPermission(ask: Bool) -> Permission {
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.Music")
+        guard let desc = target.aeDesc else { return .unknown(-1) }
+        let status = AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask)
+        switch status {
+        case noErr: return .granted
+        case OSStatus(errAEEventNotPermitted): return .denied
+        case OSStatus(procNotFound): return .notRunning
+        default: return .unknown(status)
+        }
     }
 
     // MARK: - Знімок iPod

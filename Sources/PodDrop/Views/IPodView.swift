@@ -11,6 +11,17 @@ struct IPodView: View {
     @State private var confirmDelete: [String] = []
     @State private var macDelete: [UUID] = []
     @State private var macSelection = Set<UUID>()
+    @State private var checking = false
+
+    var notConnectedReason: String {
+        let vol = IPodMonitor.iPodVolume()
+        if let err = state.musicError {
+            if err.contains("дозволу") || err.contains("-1743") { return "iPod підключено, але PodDrop не має дозволу керувати «Музикою»." }
+            return "«Музика» не відповідає PodDrop: \(err)"
+        }
+        if let v = vol { return "iPod «\(v.lastPathComponent)» підключено як диск, але «Музика» не передає його програмі. Натисни «Перевірити ще раз»." }
+        return "iPod не видно. Підключи його кабелем і зачекай, поки він з'явиться в «Музиці»."
+    }
     @State private var renaming: String?
     @State private var renameText = ""
 
@@ -127,6 +138,29 @@ struct IPodView: View {
                     .help("Оновити (⌘R)").disabled(!state.iPodConnected)
             }
             SpaceMeter(adding: state.queuedSize)
+            if !state.iPodConnected {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text(notConnectedReason).font(.callout)
+                        Spacer()
+                    }
+                    HStack {
+                        Button(checking ? "Перевіряю…" : "Перевірити ще раз") {
+                            checking = true
+                            Task { await state.diagnoseIPod(); checking = false }
+                        }
+                        .disabled(checking)
+                        Button("Дозволи «Автоматизація»…") { state.openAutomationSettings() }
+                        Spacer()
+                    }
+                    if let d = state.iPodDiagnostics {
+                        Text(d).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
+            }
         }
         .padding(14)
     }

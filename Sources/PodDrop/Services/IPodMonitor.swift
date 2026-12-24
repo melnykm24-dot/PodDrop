@@ -23,9 +23,18 @@ final class IPodMonitor {
         check(waitForMusic: Self.iPodVolumeMounted())
     }
 
-    static func iPodVolumeMounted() -> Bool {
-        let vols = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        return vols.contains { FileManager.default.fileExists(atPath: $0.appendingPathComponent("iPod_Control").path) }
+    static func iPodVolumeMounted() -> Bool { iPodVolume() != nil }
+
+    /// Диск iPod (у ручному режимі iPod підключається як диск з папкою iPod_Control).
+    static func iPodVolume() -> URL? {
+        let vols = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: []) ?? []
+        return vols.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("iPod_Control").path) }
+    }
+
+    static func volumeSpace(_ url: URL) -> (capacity: Int64, free: Int64)? {
+        guard let v = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]),
+              let c = v.volumeTotalCapacity, let f = v.volumeAvailableCapacity else { return nil }
+        return (Int64(c), Int64(f))
     }
 
     static var musicRunning: Bool {
@@ -40,16 +49,27 @@ final class IPodMonitor {
             return
         }
         Task.detached { [weak self] in
-            var name = await MusicBridge.iPodSourceName()
+            let volName = Self.iPodVolume()?.lastPathComponent
+            var name: String? = nil
+            var lastError: String? = nil
+            func attempt() async {
+                do { name = try await MusicBridge.findIPod(volumeName: volName); lastError = nil }
+                catch { lastError = error.localizedDescription }
+            }
+            await attempt()
             if name == nil && waitForMusic && mounted {
                 // «Музиці» треба кілька секунд, щоб побачити iPod.
                 for _ in 0..<12 {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
-                    name = await MusicBridge.iPodSourceName()
+                    await attempt()
                     if name != nil { break }
                 }
             }
-            await MainActor.run { self?.report(name) }
+            let finalName = name, finalError = lastError
+            await MainActor.run {
+                AppState.shared.musicError = finalError
+                self?.report(finalName)
+            }
         }
     }
 

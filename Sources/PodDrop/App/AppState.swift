@@ -37,6 +37,9 @@ final class AppState: ObservableObject {
     @Published var busy: String?            // що зараз робиться (показується внизу)
     @Published var progress: Double?
     @Published var iPodName: String?
+    /// Остання помилка «Музики» при пошуку iPod (наприклад, немає дозволу).
+    @Published var musicError: String?
+    @Published var iPodDiagnostics: String?
     @Published var alert: String?
     @Published var isAnalyzing = false
     @Published var isProcessing = false
@@ -69,6 +72,10 @@ final class AppState: ObservableObject {
             Task { @MainActor in await self?.iPodChanged(name) }
         }
         monitor?.start()
+        // Одразу просимо дозвіл керувати «Музикою», щоб запит macOS з'явився від PodDrop, а не мовчки відмовив.
+        if IPodMonitor.musicRunning || IPodMonitor.iPodVolumeMounted() {
+            Task.detached { _ = MusicBridge.automationPermission(ask: true) }
+        }
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkInstalledVersion() }
         }

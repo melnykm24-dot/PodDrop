@@ -15,6 +15,44 @@ extension AppState {
         }
     }
 
+    // MARK: - Чому iPod не видно
+
+    /// Перевіряє все по черзі: диск iPod, «Музика», дозвіл, джерела. Результат — у iPodDiagnostics.
+    func diagnoseIPod(ask: Bool = true) async {
+        var lines: [String] = []
+        let vol = IPodMonitor.iPodVolume()
+        lines.append(vol.map { "Диск iPod: знайдено «\($0.lastPathComponent)»." } ?? "Диск iPod: не знайдено. Увімкни на iPod «Керувати музикою вручну» (у «Музиці» або Finder), тоді він підключається як диск.")
+        let running = IPodMonitor.musicRunning
+        lines.append(running ? "«Музика»: запущена." : "«Музика»: не запущена, запускаю.")
+        if !running { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Music.app")); try? await Task.sleep(nanoseconds: 4_000_000_000) }
+        let perm = await Task.detached { MusicBridge.automationPermission(ask: ask) }.value
+        switch perm {
+        case .granted: lines.append("Дозвіл керувати «Музикою»: є.")
+        case .denied: lines.append("Дозвіл керувати «Музикою»: ЗАБОРОНЕНО. Системні параметри → Конфіденційність і безпека → Автоматизація → PodDrop → увімкни «Музика».")
+        case .notRunning: lines.append("Дозвіл: не вдалося перевірити, «Музика» не відповідає.")
+        case .unknown(let c): lines.append("Дозвіл: невідомо (код \(c)).")
+        }
+        do {
+            let src = try await MusicBridge.listSources()
+            lines.append("Джерела в «Музиці»: \(src.isEmpty ? "жодного" : src).")
+        } catch {
+            lines.append("Джерела в «Музиці»: помилка — \(error.localizedDescription)")
+        }
+        do {
+            let name = try await MusicBridge.findIPod(volumeName: vol?.lastPathComponent)
+            lines.append(name.map { "iPod у «Музиці»: «\($0)»." } ?? "iPod у «Музиці»: серед джерел не знайдено.")
+            if let name, iPodName == nil { await iPodChanged(name) }
+        } catch {
+            lines.append("iPod у «Музиці»: помилка — \(error.localizedDescription)")
+        }
+        iPodDiagnostics = lines.joined(separator: "\n")
+        log("Перевірка iPod: " + lines.joined(separator: " "))
+    }
+
+    func openAutomationSettings() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(u) }
+    }
+
     // MARK: - Читання iPod і зіставлення з базою
 
     func refreshIPod() async {
