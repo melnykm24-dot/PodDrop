@@ -287,6 +287,14 @@ enum MusicBridge {
         return s
     }
 
+    static func setLocation(pid: String, path: String) async throws {
+        _ = try await runAppleScript("""
+        tell application "Music"
+            set location of \(trackRef(pid, onIPod: nil)) to (POSIX file \(q(path)))
+        end tell
+        """)
+    }
+
     static func deleteFromLibrary(pid: String) async throws {
         _ = try await runAppleScript("""
         tell application "Music"

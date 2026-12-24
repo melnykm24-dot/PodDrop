@@ -15,6 +15,11 @@ enum Pref {
     static let autoSyncOnConnect = "autoSyncOnConnect"
     static let showMenuBarIcon = "showMenuBarIcon"
     static let compilationAlbumArtist = "compilationAlbumArtist"
+    static let discogsToken = "discogsToken"
+    static let theme = "theme"                 // system / dark / light
+    static let orangeAccent = "orangeAccent"
+    static let renamePattern = "renamePattern"
+    static let filenamePattern = "filenamePattern"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -30,7 +35,12 @@ enum Pref {
             askPlaylistForLoose: true,
             autoSyncOnConnect: true,
             showMenuBarIcon: true,
-            compilationAlbumArtist: "Різні виконавці"
+            compilationAlbumArtist: "Різні виконавці",
+            discogsToken: "",
+            theme: "dark",
+            orangeAccent: true,
+            renamePattern: "%track% %title%",
+            filenamePattern: "%artist% - %title%"
         ])
     }
 

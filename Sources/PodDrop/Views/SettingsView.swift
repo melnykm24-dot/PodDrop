@@ -19,6 +19,8 @@ struct GeneralSettings: View {
     @AppStorage(Pref.removeFromMusicLibrary) var removeFromMusic = true
     @AppStorage(Pref.askPlaylistForLoose) var askPlaylist = true
     @AppStorage(Pref.showMenuBarIcon) var menuBar = true
+    @AppStorage(Pref.theme) var theme = "dark"
+    @AppStorage(Pref.orangeAccent) var orange = true
 
     var body: some View {
         Form {
@@ -36,6 +38,12 @@ struct GeneralSettings: View {
                 Toggle("Питати, чи робити плейлист з окремих треків", isOn: $askPlaylist)
                 Toggle("Нотка в рядку меню (на неї можна кидати файли)", isOn: $menuBar)
                 Text("Нотка з'явиться чи зникне після перезапуску програми.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Вигляд") {
+                Picker("Тема", selection: $theme) {
+                    Text("Темна").tag("dark"); Text("Світла").tag("light"); Text("Як у системі").tag("system")
+                }
+                Toggle("Помаранчевий акцент", isOn: $orange)
             }
             Section("Про програму") {
                 LabeledContent("PodDrop") { Text(AppState.versionString) }
@@ -55,6 +63,7 @@ struct RecognitionSettings: View {
     @AppStorage(Pref.minCoverSize) var minCover = 500
     @AppStorage(Pref.coverMaxSize) var maxCover = 1000
     @AppStorage(Pref.fetchLyrics) var lyrics = true
+    @AppStorage(Pref.discogsToken) var discogs = ""
     @State private var checking = false
     @State private var checkResult: String?
 
@@ -92,6 +101,9 @@ struct RecognitionSettings: View {
                 Text("Безкоштовний ключ береться на acoustid.org: увійди, натисни «Register an application», назви її PodDrop і скопіюй ключ сюди. Без ключа програма впізнає треки за наявними тегами й назвами файлів.")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("Відкрити acoustid.org", destination: URL(string: "https://acoustid.org/new-application")!)
+                TextField("Токен Discogs (необов'язково)", text: $discogs)
+                Text("Discogs — ще одне джерело тегів. Токен береться на discogs.com → Settings → Developers → Generate new token.")
+                    .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Модуль відбитків (fpcalc)") {
                     Text(Fingerprinter.isAvailable ? "на місці" : "не знайдено").foregroundStyle(Fingerprinter.isAvailable ? .green : .red)
                 }
@@ -139,7 +151,8 @@ struct HotkeysSettings: View {
         Key(keys: "⇧⌘U", action: "Закинути чергу на iPod"),
         Key(keys: "⌘R", action: "Оновити вміст iPod"),
         Key(keys: "⌘N", action: "Нова збірка"),
-        Key(keys: "⌘1 … ⌘5", action: "Розділи: Закинути, Черга, Збірки, iPod, Історія"),
+        Key(keys: "⌘1 … ⌘6", action: "Розділи: Закинути, Редактор, Черга, Збірки, iPod, Історія"),
+        Key(keys: "⌘S", action: "Зберегти теги в редакторі"),
         Key(keys: "⌫", action: "Видалити вибрані треки з iPod (у вікні iPod)"),
         Key(keys: "⌘,", action: "Налаштування")
     ]

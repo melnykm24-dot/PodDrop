@@ -211,8 +211,19 @@ enum MusicBrainz {
                         media: r.media?.map { StubMedium(format: $0.format, trackCount: $0.trackCount) })
         }
         for rid in recordingIDs.prefix(3) {
-            let url = URL.build(base + "release", ["recording": rid, "inc": "release-groups media", "limit": "100", "fmt": "json"])
-            guard let list = try? await HTTP.shared.json(Browse.self, url, minInterval: 1.05).releases else { continue }
+            // Популярні пісні є на сотнях збірок, тож спершу просимо лише офіційні альбоми, кількома сторінками.
+            var list: [Release] = []
+            for offset in stride(from: 0, to: 300, by: 100) {
+                let url = URL.build(base + "release", ["recording": rid, "type": "album", "status": "official",
+                                                       "inc": "release-groups media", "limit": "100", "offset": String(offset), "fmt": "json"])
+                guard let page = try? await HTTP.shared.json(Browse.self, url, minInterval: 1.05).releases else { break }
+                list += page
+                if page.count < 100 { break }
+            }
+            if list.isEmpty {
+                let url = URL.build(base + "release", ["recording": rid, "inc": "release-groups media", "limit": "100", "fmt": "json"])
+                list = (try? await HTTP.shared.json(Browse.self, url, minInterval: 1.05).releases) ?? []
+            }
             for r in list {
                 guard let g = r.releaseGroup?.id else { continue }
                 let sc = stubScore(stub(r))

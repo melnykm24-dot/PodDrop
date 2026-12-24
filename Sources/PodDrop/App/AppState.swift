@@ -4,11 +4,12 @@ import AppKit
 import UserNotifications
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case importer, queue, compilations, ipod, history
+    case importer, editor, queue, compilations, ipod, history
     var id: String { rawValue }
     var title: String {
         switch self {
         case .importer: return "Закинути"
+        case .editor: return "Редактор"
         case .queue: return "Черга"
         case .compilations: return "Збірки"
         case .ipod: return "iPod"
@@ -18,6 +19,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .importer: return "square.and.arrow.down.on.square"
+        case .editor: return "tablecells"
         case .queue: return "tray.full"
         case .compilations: return "square.stack"
         case .ipod: return "ipod"

@@ -37,6 +37,7 @@ struct ContentView: View {
                 }
                 switch state.section {
                 case .importer: ImportView()
+                case .editor: EditorView()
                 case .queue: QueueView()
                 case .compilations: CompilationsView()
                 case .ipod: IPodView()

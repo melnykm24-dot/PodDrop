@@ -5,6 +5,7 @@ struct ImportView: View {
     @EnvironmentObject var state: AppState
     @State private var editing: EditTarget?
     @AppStorage(Pref.acoustIDKey) private var acoustKey = ""
+    @State private var sourcesFor: [TagTarget] = []
 
     struct EditTarget: Identifiable { var group: UUID; var item: UUID; var id: UUID { item } }
 
@@ -46,6 +47,12 @@ struct ImportView: View {
                                     .onTapGesture(count: 2) { editing = EditTarget(group: group.id, item: item.id) }
                                     .contextMenu {
                                         Button("Змінити теги…") { editing = EditTarget(group: group.id, item: item.id) }
+                                        Button("Вибрати видання (джерела тегів)…") {
+                                            sourcesFor = [TagTarget(id: item.id, tags: item.tags, duration: item.info?.duration ?? 0)]
+                                        }
+                                        Button("Джерела тегів для всієї групи…") {
+                                            sourcesFor = group.items.filter(\.include).map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.info?.duration ?? 0) }
+                                        }
                                         Button("Подробиці розпізнавання") {
                                             state.alert = item.diag.isEmpty ? "Подробиць немає." : item.diag.joined(separator: "\n")
                                         }
@@ -64,6 +71,9 @@ struct ImportView: View {
                 Divider()
                 footer
             }
+        }
+        .sheet(isPresented: Binding(get: { !sourcesFor.isEmpty }, set: { if !$0 { sourcesFor = [] } })) {
+            TagSourcesView(targets: sourcesFor) { result, cover in state.applyTagSourceToImport(result, cover: cover) }
         }
         .sheet(item: $editing) { target in
             if let gi = state.groups.firstIndex(where: { $0.id == target.group }),

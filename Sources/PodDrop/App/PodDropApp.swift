@@ -10,7 +10,8 @@ struct PodDropApp: App {
         Window("PodDrop", id: "main") {
             ContentView()
                 .environmentObject(state)
-                .frame(minWidth: 920, minHeight: 620)
+                .frame(minWidth: 1000, minHeight: 640)
+                .themed()
         }
         .defaultSize(width: 1100, height: 720)
         .commands { PodDropCommands(state: state) }
@@ -18,6 +19,7 @@ struct PodDropApp: App {
         Settings {
             SettingsView()
                 .environmentObject(state)
+                .themed()
         }
     }
 }
@@ -91,4 +93,20 @@ extension AppState {
             openMainWindow?()
         }
     }
+}
+
+/// Тема: темна з помаранчевим акцентом (як просив Paul), або системна/світла.
+struct ThemeModifier: ViewModifier {
+    @AppStorage(Pref.theme) var theme = "dark"
+    @AppStorage(Pref.orangeAccent) var orange = true
+    func body(content: Content) -> some View {
+        content
+            .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
+            .tint(orange ? .orange : .accentColor)
+            .accentColor(orange ? .orange : nil)
+    }
+}
+
+extension View {
+    func themed() -> some View { modifier(ThemeModifier()) }
 }
