@@ -11,7 +11,7 @@ struct CandidateTrack: Hashable {
 }
 
 struct ReleaseCandidate: Identifiable, Hashable {
-    enum Source: String { case musicBrainz = "MusicBrainz", iTunes = "iTunes", discogs = "Discogs" }
+    enum Source: String { case musicBrainz = "MusicBrainz", iTunes = "Apple Music", discogs = "Discogs" }
     var id: String { source.rawValue + ":" + sourceID }
     var source: Source
     var sourceID: String
@@ -139,7 +139,7 @@ enum TagSources {
             guard let id = i.collectionId, let name = i.collectionName else { return nil }
             let art = i.artworkUrl100
             let lower = name.lowercased()
-            var score = 20
+            var score = 30   // Apple Music — головне джерело (як просив Paul)
             if lower.contains("single") || lower.hasSuffix(" - ep") { score -= 20 }
             if lower.contains("deluxe") || lower.contains("remaster") || lower.contains("edition") { score -= 3 }
             if lower.contains("greatest") || lower.contains("best of") || lower.contains("hits") { score -= 10 }

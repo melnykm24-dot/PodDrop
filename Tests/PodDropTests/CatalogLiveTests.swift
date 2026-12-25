@@ -8,6 +8,16 @@ final class CatalogLiveTests: XCTestCase {
         for t in a.tracks { print("  \(t.disc)-\(t.number). \(t.title) — \(t.artist) [\(Int(t.duration)) с]") }
     }
 
+    func testRawAppleSearch() async throws {
+        for term in ["Kanye West Bully", "Ye Bully", "Bully"] {
+            let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "10"])
+            let r = try await HTTP.shared.json(Catalogs.Apple.R.self, url)
+            print("КАТАЛОГ пошук «\(term)»: " + r.results.map { "\($0.collectionName ?? "?") — \($0.artistName ?? "?") (\(String(($0.releaseDate ?? "").prefix(4))))" }.joined(separator: "; "))
+        }
+        let c = await TagSources.searchITunes(artist: "Ye", album: "Bully (Deluxe)", title: "")
+        print("КАТАЛОГ джерела тегів для Ye / Bully (Deluxe): " + c.map { "\($0.album) — \($0.artist) \($0.year)" }.joined(separator: "; "))
+    }
+
     func testBullyDeluxeFromApple() async throws {
         let a = await Catalogs.Apple.findAlbum(artist: "Kanye West", album: "Bully (Deluxe)", items: [(title: "Bully", duration: 0)])
         let album = try XCTUnwrap(a, "Bully (Deluxe) не знайдено в Apple Music")
