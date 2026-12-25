@@ -37,13 +37,20 @@ jobs:
       - name: Знімки
         run: |
           mkdir -p shots
-          for s in albums songs artists playlist add; do
-            open -n build/PodDrop.app --args --show $s
-            sleep 14
-            screencapture -x "shots/$s.png" || true
-            osascript -e 'tell application "PodDrop" to quit' || killall PodDrop || true
-            sleep 3
-          done
+          F="$RUNNER_TEMP/st/src/01 Kanye West & Rick Ross - Тестова пісня (Official Video).flac"
+          ls -la "$RUNNER_TEMP/st/src" || true
+          shoot() { # назва, тема, аргументи...
+            local name=$1 theme=$2; shift 2
+            defaults write app.poddrop.PodDrop theme "$theme"
+            open -n build/PodDrop.app --args "$@"
+            sleep 9; screencapture -x "shots/$name-a.png" || true
+            sleep 12; screencapture -x "shots/$name-b.png" || true
+            osascript -e 'tell application "PodDrop" to quit' || true
+            sleep 3; killall PodDrop 2>/dev/null || true; sleep 1
+          }
+          shoot dark-add dark --show add --import "$F" --then songs
+          shoot dark-albums dark --show albums
+          shoot light-add light --show add --import "$F" --then songs
           ls -la shots
       - name: Викласти знімки в гілку ci-shots
         run: |

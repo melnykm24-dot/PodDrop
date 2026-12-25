@@ -100,6 +100,20 @@ final class AppState: ObservableObject {
             default: break
             }
         }
+        if let i = args.firstIndex(of: "--import"), args.count > i + 1 {
+            importURLs([URL(fileURLWithPath: args[i + 1])])
+        }
+        if let i = args.firstIndex(of: "--then"), args.count > i + 1 {
+            let target = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                switch target {
+                case "songs": self?.section = .songs
+                case "albums": self?.section = .albums
+                case "artists": self?.section = .artists
+                default: break
+                }
+            }
+        }
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
