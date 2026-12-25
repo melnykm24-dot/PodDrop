@@ -398,7 +398,9 @@ extension AppState {
                 let (file, tags) = try await process(item)
                 var playlist: String?
                 if case .playlist(let name) = groups[gi].destination { playlist = name }
-                await addToCopy(file: file, tags: tags, kind: item.kind, cover: item.cover, playlist: playlist, note: item.recognizedBy)
+                let newID = await addToCopy(file: file, tags: tags, kind: item.kind, cover: item.cover, playlist: playlist, note: item.recognizedBy)
+                archive(itemID: newID, ready: file, source: item.url, sourceLossless: item.info?.isLossless ?? false,
+                        tags: tags, kind: item.kind, cover: item.cover)
                 if Pref.d.bool(forKey: Pref.alsoAddToMusic) {
                     do { _ = try await MusicBridge.addToLibrary(path: file.path) }
                     catch { log("«Музика» не прийняла «\(tags.title)»: \(error.localizedDescription)", error: true) }
@@ -691,7 +693,8 @@ extension AppState {
                 let result = try await AudioExport.stitch(input, output: out)
                 try MP4Tagger.write(tags: tags, cover: cover, kind: .audiobook, to: out)
                 try MP4Chapters.add(result.chapters, duration: result.duration, to: out)
-                await addToCopy(file: out, tags: tags, kind: .audiobook, cover: cover, playlist: nil, note: "аудіокнига з \(parts.count) файлів")
+                let bookID = await addToCopy(file: out, tags: tags, kind: .audiobook, cover: cover, playlist: nil, note: "аудіокнига з \(parts.count) файлів")
+                archive(itemID: bookID, ready: out, source: nil, sourceLossless: false, tags: tags, kind: .audiobook, cover: cover)
                 for ii in parts { groups[gi].items[ii].status = .done; used.insert(groups[gi].items[ii].id.uuidString) }
                 log("Аудіокнигу «\(book)» зшито: \(parts.count) глав.")
             } catch {

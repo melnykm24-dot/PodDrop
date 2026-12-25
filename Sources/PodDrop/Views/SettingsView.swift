@@ -22,6 +22,19 @@ struct GeneralSettings: View {
     @AppStorage(Pref.theme) var theme = "system"
     @AppStorage(Pref.orangeAccent) var orange = false
     @AppStorage(Pref.iPodModel) var model = "C293"
+    @AppStorage(Pref.archiveCopy) var archiveCopy = true
+    @AppStorage(Pref.archiveOriginals) var archiveOriginals = true
+    @AppStorage(Pref.archiveCopyDir) var archiveCopyDir = ""
+    @AppStorage(Pref.archiveOriginalsDir) var archiveOriginalsDir = ""
+
+    func pickFolder() -> String? {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Вибрати"
+        return p.runModal() == .OK ? p.url?.path : nil
+    }
 
     static let models: [(String, String)] = [
         ("C293", "iPod classic 160 ГБ (2009, сріблястий)"), ("C297", "iPod classic 160 ГБ (2009, чорний)"),
@@ -70,6 +83,32 @@ struct GeneralSettings: View {
             Section("Папки") {
                 LabeledContent("Готові файли") { Text(Paths.processed.path).font(.caption).textSelection(.enabled) }
                 Button("Показати у Finder") { NSWorkspace.shared.open(Paths.processed) }
+            }
+            Section("Архів для диска") {
+                Toggle("Зберігати «Копію iPod»: ті самі файли й теги, що на iPod", isOn: $archiveCopy)
+                LabeledContent("Папка") {
+                    HStack {
+                        Text(Archive.copyDir.path).font(.caption).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                        Button("Змінити…") { if let p = pickFolder() { archiveCopyDir = p } }
+                        Button("Показати") {
+                            try? FileManager.default.createDirectory(at: Archive.copyDir, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(Archive.copyDir)
+                        }
+                    }
+                }
+                Toggle("Зберігати «Оригінали»: без втрат (FLAC) або як був, з тими самими тегами", isOn: $archiveOriginals)
+                LabeledContent("Папка") {
+                    HStack {
+                        Text(Archive.originalsDir.path).font(.caption).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                        Button("Змінити…") { if let p = pickFolder() { archiveOriginalsDir = p } }
+                        Button("Показати") {
+                            try? FileManager.default.createDirectory(at: Archive.originalsDir, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(Archive.originalsDir)
+                        }
+                    }
+                }
+                Text("Обидві папки складено як Виконавець / Рік - Альбом / Трек, з cover.jpg. Їх можна просто записати на диск.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

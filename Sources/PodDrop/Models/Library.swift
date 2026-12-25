@@ -41,6 +41,9 @@ struct LibItem: Codable, Identifiable, Hashable {
     var hasLyrics: Bool?
     /// Знайдено новий текст, який треба записати на iPod при синхронізації.
     var lyricsPending: Bool?
+    /// Архівні копії на Маку: «Копія iPod» і «Оригінали».
+    var archiveFile: String?
+    var originalFile: String?
 
     var duration: Double { Double(lengthMs) / 1000 }
     var isPending: Bool { state != .synced }

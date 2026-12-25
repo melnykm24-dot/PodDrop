@@ -244,6 +244,7 @@ struct AlbumCell: View {
                 sources = album.itemIDs.compactMap { state.copy.item($0) }.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) }
             }
             Button("Знайти тексти") { Task { await state.findLyrics(album.itemIDs) } }
+            Button("Зберегти в архів") { Task { await state.exportToArchive(album.itemIDs) } }
             Menu("Додати в плейлист") {
                 Button("Новий плейлист з альбому") { state.newPlaylist(name: album.title, with: album.itemIDs) }
                 ForEach(state.copy.playlists.filter { !$0.deleted }) { p in Button(p.name) { state.addToPlaylist(p.id, album.itemIDs) } }
@@ -303,6 +304,11 @@ struct AlbumDetail: View {
                         Label("Знайти тексти", systemImage: "text.quote")
                     }
                     .disabled(state.busy != nil)
+                    Button { Task { await state.exportToArchive(album.itemIDs) } } label: {
+                        Label("Зберегти в архів", systemImage: "externaldrive")
+                    }
+                    .disabled(state.busy != nil)
+                    .help("Скопіювати файли альбому з тегами в папку «Копія iPod», щоб записати на диск")
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)

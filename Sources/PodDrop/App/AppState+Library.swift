@@ -115,6 +115,8 @@ extension AppState {
                 fresh.coverFile = o.coverFile
                 fresh.originalTags = o.originalTags
                 fresh.note = o.note
+                fresh.archiveFile = o.archiveFile
+                fresh.originalFile = o.originalFile
                 if o.state == .modified || o.state == .deleted {
                     fresh.tags = o.tags
                     fresh.state = o.state
@@ -590,8 +592,10 @@ extension AppState {
             // Нові треки: у плейлистах замінюємо тимчасові id на справжні, обкладинки лишаємо в кеші.
             var coverFor: [String: String] = [:]
             var filesToTrash: [String] = []
+            var archiveFor: [String: (String?, String?)] = [:]
             for it in copy.items where addedIDs.contains(it.id) {
                 if let dbid = res.added[it.id], let c = it.newCoverFile ?? it.coverFile { coverFor[dbid] = c }
+                if let dbid = res.added[it.id] { archiveFor[dbid] = (it.archiveFile, it.originalFile) }
                 if let f = it.localFile { filesToTrash.append(f) }
             }
             for i in copy.playlists.indices {
@@ -601,6 +605,7 @@ extension AppState {
             }
             copy.playlists.removeAll { $0.deleted }
             copy.items.removeAll { addedIDs.contains($0.id) || ($0.state == .deleted && $0.dbid != nil) }
+            refreshArchive(copy.items.filter { $0.state == .modified })
             for i in copy.items.indices where copy.items[i].state == .modified {
                 copy.items[i].state = .synced
                 if let c = copy.items[i].newCoverFile { copy.items[i].coverFile = c }
@@ -611,6 +616,9 @@ extension AppState {
             saveCopy()
             await readIPod()
             for i in copy.items.indices { if let d = copy.items[i].dbid, let c = coverFor[d] { copy.items[i].coverFile = c } }
+            for i in copy.items.indices {
+                if let d = copy.items[i].dbid, let a = archiveFor[d] { copy.items[i].archiveFile = a.0; copy.items[i].originalFile = a.1 }
+            }
             saveCopy()
             if Pref.d.bool(forKey: Pref.autoDeleteAfterVerify) {
                 // Файл лежить на iPod (помічник це перевірив при копіюванні) — готову копію на Маку прибираємо в Кошик.

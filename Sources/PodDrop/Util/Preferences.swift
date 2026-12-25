@@ -9,6 +9,11 @@ enum Pref {
     static let fetchLyrics = "fetchLyrics"
     /// Перевіряти кожен трек за звуком (AcoustID) під час додавання. Вимкнено: лише кнопкою «Перевірити за звуком».
     static let listenAlways = "listenAlways"
+    /// Архів для диска: «Копія iPod» і «Оригінали».
+    static let archiveCopy = "archiveCopy"
+    static let archiveOriginals = "archiveOriginals"
+    static let archiveCopyDir = "archiveCopyDir"
+    static let archiveOriginalsDir = "archiveOriginalsDir"
     static let fetchCovers = "fetchCovers"
     static let coverMaxSize = "coverMaxSize"
     static let minCoverSize = "minCoverSize"
