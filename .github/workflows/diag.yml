@@ -2,6 +2,8 @@ name: Діагностика звуку й обкладинок
 
 on:
   workflow_dispatch:
+  push:
+    branches: [v1.3]
 
 jobs:
   diag:
