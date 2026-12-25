@@ -11,13 +11,14 @@ struct PodDropApp: App {
     }
 
     var body: some Scene {
-        Window("PodDrop", id: "main") {
+        // Нова назва вікна: macOS не підставить старий розмір і положення від попередніх версій.
+        Window("PodDrop", id: "library") {
             ContentView()
                 .environmentObject(state)
-                .frame(minWidth: 1000, minHeight: 640)
+                .frame(minWidth: 900, minHeight: 540)
                 .themed()
         }
-        .defaultSize(width: 1100, height: 720)
+        .defaultSize(width: 1100, height: 700)
         .commands { PodDropCommands(state: state) }
 
         Settings {
@@ -34,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
             AppState.shared.start()
+            WindowGuard.shared.start()
             if UserDefaults.standard.bool(forKey: Pref.showMenuBarIcon) {
                 self.statusItem = StatusItemController(state: AppState.shared)
             }
@@ -87,6 +89,10 @@ struct PodDropCommands: Commands {
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(!state.iPodConnected || state.isSyncing)
         }
+        CommandGroup(after: .windowSize) {
+            Button("Звичайний розмір вікна") { WindowGuard.shared.resetMainWindow() }
+                .keyboardShortcut("0", modifiers: [.command, .option])
+        }
         CommandMenu("Перейти") {
             ForEach(Array(AppSection.shortcuts.enumerated()), id: \.offset) { i, s in
                 Button(s.title) { state.section = s }
@@ -99,7 +105,7 @@ struct PodDropCommands: Commands {
 extension AppState {
     func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("main") == true || $0.title == "PodDrop" }) {
+        if let w = WindowGuard.mainWindow {
             w.makeKeyAndOrderFront(nil)
         } else {
             openMainWindow?()

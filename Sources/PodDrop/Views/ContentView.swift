@@ -29,6 +29,7 @@ struct ContentView: View {
                     .background(.bar)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(title)
             .toolbar { toolbar }
             .searchable(text: $search, placement: .toolbar, prompt: "Пошук")
@@ -49,7 +50,7 @@ struct ContentView: View {
             Text("Поки «Музика» відкрита, вона може перезаписати iPod своєю старою копією, і зміни PodDrop зникнуть.")
         }
         .sheet(isPresented: $showPolish) { PolishPreview() }
-        .onAppear { state.openMainWindow = { openWindow(id: "main") } }
+        .onAppear { state.openMainWindow = { openWindow(id: "library") } }
     }
 
     var title: String {
@@ -91,13 +92,12 @@ struct ContentView: View {
             Section {
                 row(.add, count: state.groups.reduce(0) { $0 + $1.items.count })
                 row(.history)
+            } footer: {
+                Text("PodDrop, \(AppState.versionString)").font(.caption2).foregroundStyle(.tertiary)
+                    .padding(.top, 10)
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            Text("PodDrop, \(AppState.versionString)").font(.caption2).foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8)
-        }
     }
 
     func row(_ s: AppSection, count: Int = 0) -> some View {

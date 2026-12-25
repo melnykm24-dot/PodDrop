@@ -106,7 +106,7 @@ final class AppState: ObservableObject {
         if let i = args.firstIndex(of: "--frame"), args.count > i + 1 {
             let parts = args[i + 1].split(separator: ",").compactMap { Double($0) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                guard parts.count == 2, let w = NSApp.windows.first(where: { $0.title == "PodDrop" || $0.identifier?.rawValue.contains("main") == true }),
+                guard parts.count == 2, let w = WindowGuard.mainWindow,
                       let vis = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
                 w.setFrame(NSRect(x: vis.minX + 20, y: vis.maxY - parts[1], width: parts[0], height: parts[1]), display: true)
             }
