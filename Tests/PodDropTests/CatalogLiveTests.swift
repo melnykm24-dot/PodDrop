@@ -19,10 +19,13 @@ final class CatalogLiveTests: XCTestCase {
     }
 
     func testBullyDeluxeFromApple() async throws {
-        let a = await Catalogs.Apple.findAlbum(artist: "Kanye West", album: "Bully (Deluxe)", items: [(title: "Bully", duration: 0)])
+        let a = await Catalogs.Apple.findAlbum(artist: "Ye", album: "Bully (Deluxe)",
+                                               items: ["All the Love", "Bully", "Highs and Lows", "Last Breath", "Damn", "Circles"].map { (title: $0, duration: 0) })
         let album = try XCTUnwrap(a, "Bully (Deluxe) не знайдено в Apple Music")
         dump(album)
         XCTAssertEqual(album.source, "Apple Music")
+        XCTAssertEqual(album.artist, "Kanye West")
+        XCTAssertEqual(album.year, "2026")
         // Теги, як їх запише програма.
         for tr in album.tracks {
             var t = TrackTags(); t.title = tr.title; t.artist = tr.artist; t.albumArtist = album.artist; t.album = album.title

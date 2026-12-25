@@ -88,7 +88,7 @@ enum Catalogs {
     /// Назва альбому без позначок видання: «Bully (Deluxe)» → «bully».
     static func baseAlbum(_ s: String) -> String {
         s.replacingOccurrences(of: #"(?i)\s*[\(\[][^\)\]]*(deluxe|edition|version|remaster|expanded|bonus|anniversary)[^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)\s+-\s+(single|ep)$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\s+-\s+(single|ep|deluxe.*|.*edition|remaster.*)$"#, with: "", options: .regularExpression)
             .normalizedKey
     }
 
@@ -138,26 +138,27 @@ enum Catalogs {
         static func findAlbum(artist: String, album: String, items: [(title: String, duration: Double)]) async -> CatalogAlbum? {
             guard !artist.isEmpty || !album.isEmpty else { return nil }
             var collections: [Item] = []
+            // Пошук альбомів у Apple не завжди показує нові видання (BULLY 2026 знаходиться лише через пісні),
+            // тому шукаємо і альбоми, і пісні, а альбоми беремо з пісень.
+            func keep(_ c: Item) -> Bool {
+                guard c.collectionId != nil else { return false }
+                let ca = c.collectionArtistName ?? c.artistName ?? ""
+                return artist.isEmpty || Catalogs.artistMatches(ca, artist)
+                    || Catalogs.artistMatches(TagPolisher.splitArtist(ca, known: [], albumArtist: "").main, artist)
+            }
             for country in ["us", "ua"] {
-                // Ім'я, його псевдоніми (Ye ↔ Kanye West), а потім лише назва альбому.
                 var terms = Catalogs.aliases(of: artist).map { [$0, baseAlbumText(album)].filter { !$0.isEmpty }.joined(separator: " ") }
-                if !album.isEmpty { terms.append(baseAlbumText(album)) }
-                for term in terms where collections.isEmpty && !term.isEmpty {
-                    let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "50", "country": country])
-                    if let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4) {
-                        collections += r.results.filter { c in
-                            guard c.collectionId != nil else { return false }
-                            let ca = c.artistName ?? ""
-                            return artist.isEmpty || Catalogs.artistMatches(ca, artist) || Catalogs.artistMatches(TagPolisher.splitArtist(ca, known: [], albumArtist: "").main, artist)
-                        }
-                    }
+                if let first = items.first(where: { !$0.title.isEmpty }) {
+                    terms += Catalogs.aliases(of: artist).map { "\($0) \(Catalogs.Apple.plainTitle(first.title))" }
                 }
-                // Пісня → її альбом: якщо назву альбому не знаємо або пошук альбому нічого не дав.
-                if collections.isEmpty, let first = items.first(where: { !$0.title.isEmpty }) {
-                    let url2 = URL.build("https://itunes.apple.com/search", ["term": "\(artist) \(first.title)", "entity": "song", "limit": "25", "country": country])
-                    if let r = try? await HTTP.shared.json(R.self, url2, minInterval: 0.4) {
-                        collections += r.results.filter { Catalogs.artistMatches($0.artistName ?? "", artist) || artist.isEmpty }
+                if !album.isEmpty { terms.append(baseAlbumText(album)) }
+                var seenTerms = Set<String>()
+                for term in terms where !term.trimmed.isEmpty && seenTerms.insert(term.normalizedKey).inserted {
+                    for entity in ["album", "song"] {
+                        let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": entity, "limit": "50", "country": country])
+                        if let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4) { collections += r.results.filter(keep) }
                     }
+                    if collections.contains(where: { Catalogs.baseAlbum($0.collectionName ?? "") == Catalogs.baseAlbum(album) }) { break }
                 }
                 if !collections.isEmpty { break }
             }
@@ -171,7 +172,7 @@ enum Catalogs {
                 return (Catalogs.baseAlbum(na) == want ? 0 : 1, na.count) < (Catalogs.baseAlbum(nb) == want ? 0 : 1, nb.count)
             }
             var best: (CatalogAlbum, Int)?
-            for id in ordered.prefix(6) {
+            for id in ordered.prefix(8) {
                 guard let a = await lookup(id) else { continue }
                 let s = Catalogs.score(a, items: items, wantAlbum: album)
                 if s > (best?.1 ?? Int.min) { best = (a, s) }
@@ -179,6 +180,10 @@ enum Catalogs {
             // Потрібен хоч один збіг треку або точна назва альбому, інакше це не той альбом.
             guard let b = best, b.1 >= 100 || (!album.isEmpty && Catalogs.baseAlbum(b.0.title) == want) else { return nil }
             return b.0
+        }
+
+        static func plainTitle(_ s: String) -> String {
+            s.replacingOccurrences(of: #"(?i)\s*[\(\[][^\)\]]*[\)\]]"#, with: "", options: .regularExpression).trimmed
         }
 
         static func baseAlbumText(_ s: String) -> String {
