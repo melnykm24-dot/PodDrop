@@ -111,14 +111,17 @@ final class SpectrumTests: XCTestCase {
 
         let a = try analyze(src), b = try analyze(out)
         print("Спектр \(Int(sampleRate)) Гц / \(bits) біт: до \(a.bands.map { Int($0) }), після \(b.bands.map { Int($0) }), стерео до \(Int(a.sideToMid)) дБ, після \(Int(b.sideToMid)) дБ")
+        // Білий шум займає всю смугу до sr/2; після переходу на 44,1 кГц частина вище 22 кГц зникає,
+        // тож рівень на смугу чесно падає на 10·log10(44100/sr). Решта має збігатися.
+        let expectedShift = 10 * log10(44_100 / sampleRate)
         for i in 0..<a.bands.count {
             let lo = Self.edges[i], hi = Self.edges[i + 1]
             // Найвища смуга 18–20 кГц може трохи просісти від фільтра 44,1 кГц, але не більше ніж на 3 дБ.
-            let tol = hi > 19_000 ? 3.0 : 1.0
-            XCTAssertEqual(b.bands[i], a.bands[i], accuracy: tol, "смуга \(Int(lo))–\(Int(hi)) Гц змінилась")
+            let tol = hi > 19_000 ? 1.5 : 0.75
+            XCTAssertEqual(b.bands[i], a.bands[i] + expectedShift, accuracy: tol, "смуга \(Int(lo))–\(Int(hi)) Гц змінилась")
         }
         XCTAssertEqual(b.sideToMid, a.sideToMid, accuracy: 1.0, "стерео-картина змінилась (злиття в моно?)")
-        XCTAssertEqual(20 * log10(b.rms / a.rms), 0, accuracy: 0.5, "гучність змінилась")
+        XCTAssertEqual(20 * log10(b.rms / a.rms), expectedShift, accuracy: 0.5, "гучність змінилась")
     }
 
     func testCDFlac() async throws { try await checkAsync(44_100, 16, true) }

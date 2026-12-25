@@ -23,6 +23,8 @@
 
 /* ---------- JSON ---------- */
 
+static void add_error(GString *errors, const char *fmt, ...);
+
 static GString *out;
 
 static void js_str(GString *s, const char *v) {
@@ -243,14 +245,22 @@ static int cmd_covers(const char *mp, const char *dir, int size) {
         }
         GdkPixbuf *pb = itdb_track_get_thumbnail(t, size, size);
         if (!pb) { g_free(id); continue; }
-        gchar *name = g_strdup_printf("%s.png", id);
+        /* Сирі пікселі RGBA без стиснення: PodDrop сам робить з них картинку. */
+        GdkPixbuf *rgba = gdk_pixbuf_get_has_alpha(pb) ? g_object_ref(pb) : gdk_pixbuf_add_alpha(pb, FALSE, 0, 0, 0);
+        int w = gdk_pixbuf_get_width(rgba), h = gdk_pixbuf_get_height(rgba), rs = gdk_pixbuf_get_rowstride(rgba);
+        GString *px = g_string_sized_new((gsize)w * h * 4);
+        const guchar *src = gdk_pixbuf_get_pixels(rgba);
+        for (int y = 0; y < h; y++) g_string_append_len(px, (const gchar *)(src + (gsize)y * rs), (gssize)w * 4);
+        gchar *name = g_strdup_printf("%s_%dx%d.rgba", id, w, h);
         gchar *path = g_build_filename(dir, name, NULL);
-        if (gdk_pixbuf_save(pb, path, "png", NULL, NULL)) {
+        if (g_file_set_contents(path, px->str, px->len, NULL)) {
             g_hash_table_insert(done, key, g_strdup(name));
             if (!first) g_string_append_c(s, ',');
             first = FALSE;
             kv_str(s, id, name, FALSE);
         }
+        g_string_free(px, TRUE);
+        g_object_unref(rgba);
         g_object_unref(pb);
         g_free(path); g_free(name); g_free(id);
     }
@@ -385,6 +395,29 @@ static gboolean set_artwork(Itdb_Track *t, GKeyFile *kf, const char *g, GString 
     if (kf_has(kf, g, "artworkRemove") && kf_int(kf, g, "artworkRemove", 0)) {
         itdb_track_remove_thumbnails(t);
     }
+#ifdef HAVE_PIXBUF
+    /* Сирі пікселі RGB (8 біт, 3 канали): не потребують модулів gdk-pixbuf для JPEG/PNG. */
+    gchar *raw = kf_get(kf, g, "artworkRGB");
+    if (raw && *raw) {
+        gint w = (gint)kf_int(kf, g, "artworkWidth", 0), h = (gint)kf_int(kf, g, "artworkHeight", 0);
+        gchar *data = NULL; gsize len = 0;
+        gboolean ok = FALSE;
+        if (w > 0 && h > 0 && g_file_get_contents(raw, &data, &len, NULL) && len == (gsize)w * h * 3) {
+            GdkPixbuf *pb = gdk_pixbuf_new_from_data((guchar *)data, GDK_COLORSPACE_RGB, FALSE, 8, w, h, w * 3,
+                                                     (GdkPixbufDestroyNotify)g_free, NULL);
+            if (pb) {
+                ok = itdb_track_set_thumbnails_from_pixbuf(t, pb);
+                g_object_unref(pb);
+            }
+        } else {
+            g_free(data);
+        }
+        if (!ok) add_error(errors, "Обкладинку не прийнято (%dx%d): %s", w, h, raw);
+        g_free(raw);
+        return ok;
+    }
+    g_free(raw);
+#endif
     gchar *art = kf_get(kf, g, "artwork");
     if (!art || !*art) { g_free(art); return TRUE; }
     gboolean ok = itdb_track_set_thumbnails(t, art);
