@@ -60,6 +60,8 @@ struct ImportGroup: Identifiable {
     /// Для окремих треків: питаємо, чи зробити з них плейлист.
     var offerPlaylist = false
     var newName: String = ""
+    /// Розібрана назва папки (виконавець, альбом, рік, вініл/CD/Deluxe).
+    var folderInfo: TagCleaner.FolderInfo?
 
     var title: String {
         switch origin {

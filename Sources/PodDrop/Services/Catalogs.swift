@@ -25,6 +25,28 @@ struct CatalogAlbum {
 /// Пошук альбому в каталогах. Головне джерело — Apple Music (як просив Ð²Ð»Ð°ÑÐ½Ð¸Ðº: «все за каталогом Apple»),
 /// запасне — Deezer. Обидва безкоштовні й без ключа.
 enum Catalogs {
+    /// «AC/DC Back in Black» без роздільника: шукаємо в Apple альбом, у якого виконавець і назва разом дають цей текст.
+    static func splitArtistAlbum(_ text: String) async -> (artist: String, album: String)? {
+        struct R: Decodable { let results: [I] }
+        struct I: Decodable { let artistName: String?; let collectionName: String? }
+        let want = text.normalizedKey
+        guard want.count >= 4 else { return nil }
+        for country in ["us", "ua"] {
+            let u = URL.build("https://itunes.apple.com/search", ["term": text, "entity": "album", "limit": "25", "country": country])
+            guard let r = try? await HTTP.shared.json(R.self, u, minInterval: 0.4) else { continue }
+            for x in r.results {
+                let a = x.artistName ?? "", c = x.collectionName ?? ""
+                let ak = a.normalizedKey, ck = baseAlbum(c).normalizedKey
+                guard !ak.isEmpty, !ck.isEmpty, want.contains(ak), want.contains(ck) else { continue }
+                // Назва альбому — те, що в тексті після виконавця (зберігаємо написання з папки).
+                let rest = text.range(of: a, options: [.caseInsensitive, .diacriticInsensitive]).map { String(text[$0.upperBound...]) } ?? c
+                let album = TagCleaner.tidyPart(rest).isEmpty ? c : TagCleaner.tidyPart(rest)
+                return (a, album)
+            }
+        }
+        return nil
+    }
+
     /// Дві назви — про одне (без регістру, знаків і артиклів; одна може містити іншу).
     static func similar(_ a: String, _ b: String) -> Bool {
         let x = a.normalizedKey, y = b.normalizedKey

@@ -54,12 +54,14 @@ extension AppState {
 
         let key = Pref.acoustID
         let canFingerprint = Fingerprinter.isAvailable && !key.isEmpty
+        let listenAlways = Pref.d.bool(forKey: Pref.listenAlways)
         var keyRejected = false
         var fpErrorShown = false
 
         for gi in groups.indices {
             let pending = groups[gi].items.indices.filter { groups[gi].items[$0].status == .waiting }
             guard !pending.isEmpty else { continue }
+            await readFolderName(gi)
 
             // 1. Формат, наявні теги, відбиток.
             for (n, ii) in pending.enumerated() {
@@ -86,14 +88,27 @@ extension AppState {
                 }
                 item.filledKind = item.kind
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
-                item.fileTags = item.tags
                 item.cover = existing.cover
+                if item.kind == .music, let fi = groups[gi].folderInfo {
+                    // Назва папки — головний орієнтир для того, чого немає в тегах файлу.
+                    if item.tags.album.trimmed.isEmpty, !fi.album.isEmpty { item.tags.album = fi.album }
+                    if item.tags.artist.trimmed.isEmpty && item.tags.albumArtist.trimmed.isEmpty, !fi.artist.isEmpty {
+                        item.tags.artist = fi.artist
+                        item.tags.albumArtist = fi.artist
+                    }
+                    if item.tags.year.trimmed.isEmpty, !fi.year.isEmpty { item.tags.year = fi.year }
+                    if !fi.editions.isEmpty { item.diag.append("Папка: \(fi.artist.isEmpty ? "?" : fi.artist) — \(fi.album), \(fi.year), \(fi.editions.joined(separator: ", ")).") }
+                }
+                item.fileTags = item.tags
                 if item.kind == .music {
                     if !Fingerprinter.isAvailable { item.diag.append("Відбиток: модуль fpcalc не знайдено.") }
                     else if key.isEmpty { item.diag.append("Відбиток: ключ AcoustID не вказано, розпізнавання лише за назвою.") }
                     else if keyRejected { item.diag.append("Відбиток: ключ AcoustID не прийнято раніше, пропускаю.") }
                 }
-                if item.kind == .music, canFingerprint, !keyRejected {
+                let listen = listenAlways || listenOnce.contains(item.id)
+                listenOnce.remove(item.id)
+                if item.kind == .music, !listen { item.diag.append("Відбиток: перевірка за звуком вимкнена (кнопка «Перевірити за звуком»).") }
+                if item.kind == .music, canFingerprint, !keyRejected, listen {
                     switch await Fingerprinter.fingerprint(item.url) {
                     case .failure(let e):
                         item.recognitionNote = e.localizedDescription
@@ -739,5 +754,51 @@ extension AppState {
             it.recognitionNote = "Розпізнало як «\(wrong)», але це не з цього альбому. Лишаю теги з файлу, назву звірю з каталогом альбому; перевір цей трек."
             groups[gi].items[ii] = it
         }
+    }
+}
+
+// MARK: - Назва папки й перевірка за звуком
+
+extension AppState {
+    /// Розбирає назву папки групи. Якщо виконавця не відокремлено « - », пробує відокремити за тегами файлів, потім за каталогом Apple.
+    func readFolderName(_ gi: Int) async {
+        guard groups[gi].folderInfo == nil, case .folder(let name) = groups[gi].origin else { return }
+        var fi = TagCleaner.parseFolder(name)
+        if fi.artist.isEmpty, !fi.album.isEmpty {
+            busy = "Читаю назву папки: \(name)"
+            // Виконавець із тегів першого файлу, якщо назва папки з нього починається.
+            var fromTags: String?
+            for it in groups[gi].items.prefix(3) {
+                let t = await TagReader.read(it.url).tags
+                let a = [t.albumArtist, t.artist].map(\.trimmed).first { !$0.isEmpty } ?? ""
+                if !a.isEmpty, fi.album.normalizedKey.hasPrefix(a.normalizedKey) { fromTags = a; break }
+            }
+            if let a = fromTags, let r = fi.album.range(of: a, options: [.caseInsensitive, .diacriticInsensitive]) {
+                fi.artist = a
+                fi.album = TagCleaner.tidyPart(String(fi.album[r.upperBound...]))
+            } else if Pref.d.object(forKey: Pref.useCatalog) as? Bool ?? true, let split = await Catalogs.splitArtistAlbum(fi.album) {
+                fi.artist = split.artist
+                fi.album = split.album
+            }
+        }
+        groups[gi].folderInfo = fi
+    }
+
+    /// Кнопка «Перевірити за звуком»: заново розпізнає вибрані треки (або всю групу) за відбитком звуку.
+    func verifyBySound(group gid: UUID, items ids: [UUID]? = nil) async {
+        guard let gi = groups.firstIndex(where: { $0.id == gid }) else { return }
+        guard Fingerprinter.isAvailable, !Pref.acoustID.isEmpty else {
+            alert = "Для перевірки за звуком потрібен ключ AcoustID у Налаштуваннях."
+            return
+        }
+        for ii in groups[gi].items.indices where groups[gi].items[ii].kind == .music && (ids == nil || ids!.contains(groups[gi].items[ii].id)) {
+            switch groups[gi].items[ii].status {
+            case .done, .processing: continue
+            default: break
+            }
+            listenOnce.insert(groups[gi].items[ii].id)
+            groups[gi].items[ii].status = .waiting
+        }
+        await analyzeAll(autoProcess: false)
     }
 }

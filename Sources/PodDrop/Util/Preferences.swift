@@ -7,6 +7,8 @@ enum Pref {
     static let removeFromMusicLibrary = "removeFromMusicLibrary"
     static let trashOriginals = "trashOriginals"
     static let fetchLyrics = "fetchLyrics"
+    /// Перевіряти кожен трек за звуком (AcoustID) під час додавання. Вимкнено: лише кнопкою «Перевірити за звуком».
+    static let listenAlways = "listenAlways"
     static let fetchCovers = "fetchCovers"
     static let coverMaxSize = "coverMaxSize"
     static let minCoverSize = "minCoverSize"

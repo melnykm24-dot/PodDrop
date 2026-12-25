@@ -280,4 +280,45 @@ enum TagCleaner {
         }
         return (tidyPart(n.replacingOccurrences(of: releaseJunk, with: "", options: .regularExpression)), "")
     }
+
+    struct FolderInfo: Equatable { var artist = ""; var album = ""; var year = ""; var editions: [String] = [] }
+
+    /// Назва папки альбому: «AC-DC - Back in Black (1980) [FLAC 24-96 Vinyl]», «AC/DC Back in Black 1980 FLAC Vinyl».
+    /// Виконавець відокремлюється, якщо є « - »; інакше лишається в album, і його відокремлюють за тегами чи каталогом.
+    static func parseFolder(_ name: String) -> FolderInfo {
+        var info = FolderInfo()
+        var n = name.replacingOccurrences(of: ":", with: "/").replacingOccurrences(of: "_", with: " ")
+        let editions: [(String, String)] = [
+            (#"(?i)vinyl|винил|вініл|\blp\b|vinyl[- ]?rip"#, "Vinyl"),
+            (#"(?i)\bdeluxe\b"#, "Deluxe"),
+            (#"(?i)\bremaster(ed)?\b"#, "Remaster"),
+            (#"(?i)\bsacd\b"#, "SACD"),
+            (#"(?i)\bcd\b"#, "CD"),
+        ]
+        for (re, label) in editions where n.range(of: re, options: .regularExpression) != nil { info.editions.append(label) }
+        if let r = n.range(of: #"(?<!\d)(19|20)\d{2}(?!\d)"#, options: .regularExpression) { info.year = String(n[r]) }
+        // Дужки з роками й форматом — геть, решта (наприклад «(Live)») лишається.
+        let techWord = #"(?i)(19|20)\d{2}|flac|mp3|alac|aac|wav|ape|wv|dsd|hi-?res|lossless|\d{2}[- /]?bit|\d{2}[-/]\d{2,3}|khz|kbps|320|vinyl|винил|вініл|\blp\b|\bcd\b|\bweb\b|rip|remaster|deluxe|sacd|edition|видання|издание"#
+        for pattern in [#"\[[^\]]*\]"#, #"\([^)]*\)"#, #"\{[^}]*\}"#] {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            let ms = re.matches(in: n, range: NSRange(n.startIndex..., in: n)).reversed()
+            for m in ms {
+                guard let r = Range(m.range, in: n) else { continue }
+                if n[r].range(of: techWord, options: .regularExpression) != nil { n.replaceSubrange(r, with: " ") }
+            }
+        }
+        // Вільні технічні слова без дужок.
+        n = n.replacingOccurrences(of: #"(?i)(?<!\w)((19|20)\d{2}|flac|mp3|alac|aac|wav|ape|hi-?res|lossless|\d{2}[- ]?bit|\d{2}[-/]\d{2,3}(khz)?|khz|vinyl[- ]?rip|vinyl|винил|вініл|lp|cd|web|sacd|remaster(ed)?|deluxe)(?!\w)"#, with: " ", options: .regularExpression)
+        n = n.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        let parts = n
+        for sep in [" - ", " – ", " — "] {
+            if let r = parts.range(of: sep) {
+                info.artist = tidyPart(String(parts[..<r.lowerBound]))
+                info.album = tidyPart(String(parts[r.upperBound...]))
+                return info
+            }
+        }
+        info.album = tidyPart(parts)
+        return info
+    }
 }

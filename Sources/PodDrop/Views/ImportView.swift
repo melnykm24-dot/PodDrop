@@ -57,6 +57,10 @@ struct ImportView: View {
                                         Button("Джерела тегів для всієї групи…") {
                                             sourcesFor = group.items.filter(\.include).map { TagTarget(id: $0.id.uuidString, tags: $0.tags, duration: $0.info?.duration ?? 0) }
                                         }
+                                        Button("Перевірити за звуком") {
+                                            let g = group.id, i = item.id
+                                            Task { await state.verifyBySound(group: g, items: [i]) }
+                                        }
                                         Button("Подробиці розпізнавання") {
                                             state.alert = item.diag.isEmpty ? "Подробиць немає." : item.diag.joined(separator: "\n")
                                         }
@@ -134,6 +138,11 @@ struct GroupHeader: View {
                         .onSubmit { applyName() }
                         .onChange(of: group.newName) { _ in applyName() }
                 }
+                Button { let g = group.id; Task { await state.verifyBySound(group: g) } } label: {
+                    Label("Перевірити за звуком", systemImage: "ear")
+                }
+                .help("Розпізнати треки за звуком (повільніше). Зазвичай не треба: досить вибрати видання в «Джерелах тегів».")
+                .disabled(state.isAnalyzing || state.isProcessing || !group.items.contains { $0.kind == .music })
                 Menu {
                     let video = group.items.contains { $0.kind.isVideo }
                     ForEach(MediaKind.allCases.filter { $0.isVideo == video }) { k in

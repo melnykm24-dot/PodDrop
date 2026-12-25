@@ -82,6 +82,7 @@ struct RecognitionSettings: View {
     @AppStorage(Pref.minCoverSize) var minCover = 500
     @AppStorage(Pref.coverMaxSize) var maxCover = 1000
     @AppStorage(Pref.fetchLyrics) var lyrics = true
+    @AppStorage(Pref.listenAlways) var listenAlways = false
     @AppStorage(Pref.discogsToken) var discogs = ""
     @State private var checking = false
     @State private var checkResult: String?
@@ -132,6 +133,9 @@ struct RecognitionSettings: View {
                 Toggle("Шукати обкладинку, якщо її немає або вона дрібна", isOn: $covers)
                 Stepper("Замінювати, якщо менша за \(minCover) px", value: $minCover, in: 200...1200, step: 100)
                 Stepper("Зберігати обкладинки до \(maxCover) px", value: $maxCover, in: 300...1600, step: 100)
+                Toggle("Завжди перевіряти треки за звуком (повільно)", isOn: $listenAlways)
+                Text("Вимкнено: програма бере альбом з назви папки й тегів, а за звуком перевіряє лише кнопкою «Перевірити за звуком».")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Шукати й вшивати тексти пісень", isOn: $lyrics)
                 Text("Текст на iPod видно, якщо під час треку кілька разів натиснути центральну кнопку.")
                     .font(.caption).foregroundStyle(.secondary)

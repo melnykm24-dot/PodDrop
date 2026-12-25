@@ -120,6 +120,8 @@ final class AppState: ObservableObject {
     @Published var autoPolished = 0
     /// Коротке повідомлення про тексти пісень (смужка вгорі).
     @Published var lyricsNote: String?
+    /// Треки, які треба один раз перевірити за звуком (кнопка «Перевірити за звуком»).
+    var listenOnce = Set<UUID>()
     /// Стан до останніх змін (кнопка «Скасувати», ⌘Z).
     @Published var undoStack: [IPodCopy] = []
     @Published var askQuitMusic = false
