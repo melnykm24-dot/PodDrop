@@ -29,6 +29,8 @@ struct ImportItem: Identifiable {
     var kind: MediaKind = .music
     /// Для якого типу вже заповнено поля (щоб зміна типу не запускала пошук двічі).
     var filledKind: MediaKind?
+    /// Теги з самого файлу (почищені), до розпізнавання — щоб повернути їх, якщо збіг хибний.
+    var fileTags: TrackTags?
     var progress: Double = 0
 
     var qualityWarning: String? { kind == .music ? info?.qualityWarning : nil }

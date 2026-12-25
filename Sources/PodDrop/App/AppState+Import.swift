@@ -86,6 +86,7 @@ extension AppState {
                 }
                 item.filledKind = item.kind
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
+                item.fileTags = item.tags
                 item.cover = existing.cover
                 if item.kind == .music {
                     if !Fingerprinter.isAvailable { item.diag.append("Відбиток: модуль fpcalc не знайдено.") }
@@ -183,6 +184,10 @@ extension AppState {
                 }
                 groups[gi].items[ii] = item
             }
+
+            // 1б. Альбом спершу: якщо більшість групи — один виконавець, то трек, який «за звуком» чи «за назвою»
+            // знайшовся в іншого виконавця (вініл із шумом, схоже слово в назві), — хибний збіг.
+            rejectForeignMatches(gi, pending: pending)
 
             // 2. Один реліз на всю групу, щоб альбом не розсипався на різні видання.
             var counts: [String: Int] = [:]
@@ -669,5 +674,70 @@ extension AppState {
         }
         busy = nil
         return used
+    }
+}
+
+// MARK: - Хибні збіги в альбомі
+
+extension AppState {
+    static func mainArtist(_ s: String) -> String {
+        TagPolisher.splitArtist(TagCleaner.splitFeat(s).0, known: [], albumArtist: "").main.trimmed
+    }
+
+    /// Виконавець групи: за тегами файлів (виконавець альбому, виконавець), назвою папки й тим, що знайшлося.
+    /// Повертає ім'я, якщо за нього щонайменше половина треків групи.
+    func groupArtist(_ gi: Int, pending: [Int]) -> String? {
+        let music = pending.filter { groups[gi].items[$0].kind == .music }
+        guard music.count >= 3 else { return nil }
+        var votes: [String: (name: String, n: Int)] = [:]
+        func vote(_ name: String, _ w: Int) {
+            let m = Self.mainArtist(name)
+            guard !m.isEmpty else { return }
+            // Псевдоніми (Ye / Kanye West) рахуються разом.
+            let key = votes.keys.first { Catalogs.artistMatches(votes[$0]!.name, m) } ?? m.normalizedKey
+            votes[key] = (votes[key]?.name ?? m, (votes[key]?.n ?? 0) + w)
+        }
+        for ii in music {
+            let it = groups[gi].items[ii]
+            var names = Set<String>()
+            if let f = it.fileTags {
+                for n in [f.albumArtist, f.artist] where !n.trimmed.isEmpty { names.insert(Self.mainArtist(n).normalizedKey) }
+                if let a = [f.albumArtist, f.artist].first(where: { !$0.trimmed.isEmpty }) { vote(a, 2) }
+            }
+            if !it.tags.artist.isEmpty, !names.contains(Self.mainArtist(it.tags.artist).normalizedKey) { vote(it.tags.artist, 1) }
+        }
+        if case .folder(let name) = groups[gi].origin, let dash = name.range(of: " - ") {
+            vote(String(name[..<dash.lowerBound]), 2)
+        }
+        let sorted = votes.values.sorted { $0.n > $1.n }
+        guard let best = sorted.first else { return nil }
+        let second = sorted.dropFirst().first?.n ?? 0
+        // Явна більшість: щонайменше половина треків і вдвічі більше голосів, ніж у наступного.
+        return best.n >= max(3, (music.count + 1) / 2) && best.n >= 2 * second ? best.name : nil
+    }
+
+    func rejectForeignMatches(_ gi: Int, pending: [Int]) {
+        guard let artist = groupArtist(gi, pending: pending) else { return }
+        for ii in pending where groups[gi].items[ii].kind == .music && groups[gi].items[ii].recordingID != nil {
+            var it = groups[gi].items[ii]
+            let found = Self.mainArtist(it.tags.artist)
+            guard !found.isEmpty, !Catalogs.artistMatches(found, artist),
+                  !(it.tags.artist.normalizedKey.contains(artist.normalizedKey)) else { continue }
+            let wrong = "\(it.tags.artist) — \(it.tags.title)"
+            it.diag.append("Відкинуто збіг «\(wrong)» (\(it.recognizedBy ?? "?")): в альбомі виконавець «\(artist)».")
+            it.tags = it.fileTags ?? it.tags
+            if Self.mainArtist(it.tags.artist).isEmpty || !Catalogs.artistMatches(Self.mainArtist(it.tags.artist), artist) {
+                if it.tags.albumArtist.trimmed.isEmpty { it.tags.albumArtist = artist }
+                if it.tags.artist.trimmed.isEmpty { it.tags.artist = artist }
+            }
+            it.recordingID = nil
+            it.releaseCandidates = []
+            it.releaseScores = [:]
+            it.bestGroupID = nil
+            it.matchedRecordingIDs = []
+            it.recognizedBy = nil
+            it.recognitionNote = "Розпізнало як «\(wrong)», але це не з цього альбому. Лишаю теги з файлу, назву звірю з каталогом альбому; перевір цей трек."
+            groups[gi].items[ii] = it
+        }
     }
 }
