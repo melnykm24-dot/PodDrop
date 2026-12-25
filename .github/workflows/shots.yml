@@ -49,8 +49,10 @@ jobs:
             sleep 3; killall PodDrop 2>/dev/null || true; sleep 1
           }
           shoot dark-add dark --show add --import "$F" --then songs
-          shoot dark-albums dark --show albums
-          shoot light-add light --show add --import "$F" --then songs
+          system_profiler SPDisplaysDataType | grep -i resolution || true
+          shoot tall dark --show add --import "$F" --then songs --frame 1100,1300
+          shoot short dark --show songs --frame 1100,450
+          shoot tall2 dark --show songs --frame 1100,2000
           ls -la shots
       - name: Викласти знімки в гілку ci-shots
         run: |
