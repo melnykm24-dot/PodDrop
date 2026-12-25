@@ -1,8 +1,6 @@
 name: Знімки екрана
 
 on:
-  push:
-    branches: [ui-fix]
   workflow_dispatch:
 
 permissions:

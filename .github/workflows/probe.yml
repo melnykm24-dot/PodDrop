@@ -1,8 +1,6 @@
 name: Перевірка каталогу
 on:
-  push:
-    branches: [ui-fix]
-    paths: [".github/workflows/probe.yml"]
+  workflow_dispatch:
 jobs:
   probe:
     runs-on: ubuntu-latest
