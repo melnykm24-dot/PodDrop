@@ -213,6 +213,7 @@ extension AppState {
             if copy.items[i].state == .synced { copy.items[i].state = .modified }
         }
         saveCopy()
+        if let first = ids.first { keepOpenedAlbum(containing: first) }
     }
 
     func setKind(_ ids: [String], _ kind: MediaKind) {

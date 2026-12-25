@@ -83,6 +83,15 @@ final class AppState: ObservableObject {
         jump(to)
     }
 
+    /// Після правки тегів ключ альбому міг змінитися: лишаємося в тому ж альбомі, без запису в історію.
+    func keepOpenedAlbum(containing id: String) {
+        guard let oa = openedAlbum, !copy.albums.contains(where: { $0.id == oa }),
+              let a = copy.albums.first(where: { $0.itemIDs.contains(id) }) else { return }
+        navigating = true
+        openedAlbum = a.id
+        navigating = false
+    }
+
     private func jump(_ to: NavLocation) {
         navigating = true
         section = to.section

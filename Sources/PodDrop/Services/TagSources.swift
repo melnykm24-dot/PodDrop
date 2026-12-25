@@ -120,11 +120,22 @@ enum TagSources {
             }
             let results: [I]
         }
-        let term = [artist, album.isEmpty ? title : album].filter { !$0.trimmed.isEmpty }.joined(separator: " ")
-        guard !term.isEmpty else { return [] }
-        let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "15"])
-        guard let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.5) else { return [] }
-        return r.results.compactMap { i in
+        // Ім'я, псевдоніми (Ye ↔ Kanye West), далі назва альбому без виконавця і без позначок видання.
+        let what = album.isEmpty ? title : album
+        var terms = Catalogs.aliases(of: artist).map { [$0, what].filter { !$0.trimmed.isEmpty }.joined(separator: " ") }
+        let plain = Catalogs.Apple.baseAlbumText(what)
+        if !plain.isEmpty { terms.append(plain); terms += Catalogs.aliases(of: artist).map { "\($0) \(plain)" } }
+        var results: [R.I] = []
+        var seen = Set<Int>()
+        for term in terms where results.count < 5 && !term.trimmed.isEmpty {
+            let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "25"])
+            guard let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.5) else { continue }
+            for i in r.results where i.collectionId.map({ seen.insert($0).inserted }) ?? false {
+                if artist.isEmpty || Catalogs.artistMatches(i.artistName ?? "", artist) || plain.isEmpty
+                    || Catalogs.baseAlbum(i.collectionName ?? "") == Catalogs.baseAlbum(what) { results.append(i) }
+            }
+        }
+        return results.compactMap { i in
             guard let id = i.collectionId, let name = i.collectionName else { return nil }
             let art = i.artworkUrl100
             let lower = name.lowercased()

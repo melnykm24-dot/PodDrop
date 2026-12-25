@@ -92,13 +92,23 @@ enum Catalogs {
             .normalizedKey
     }
 
+    static let aliasGroups: [[String]] = [["Kanye West", "Ye"], ["JAY-Z", "Shawn Carter"], ["The Carters", "Beyoncé & JAY-Z"], ["Тіна Кароль", "Tina Karol"], ["Океан Ельзи", "Okean Elzy"]]
+
+    /// Ім'я та його відомі псевдоніми (для пошуку в каталогах).
+    static func aliases(of name: String) -> [String] {
+        let k = name.normalizedKey
+        if let g = aliasGroups.first(where: { $0.contains { $0.normalizedKey == k } }) {
+            return [name] + g.filter { $0.normalizedKey != k }
+        }
+        return [name]
+    }
+
     static func artistMatches(_ a: String, _ b: String) -> Bool {
         let x = a.normalizedKey, y = b.normalizedKey
         guard !x.isEmpty, !y.isEmpty else { return false }
         if x == y || x.hasPrefix(y) || y.hasPrefix(x) { return true }
         // Відомі псевдоніми: Ye = Kanye West.
-        let aliases: [Set<String>] = [["ye", "kanyewest"], ["jayz", "shawncarter"], ["thecarters", "beyoncejayz"]]
-        return aliases.contains { $0.contains(x) && $0.contains(y) }
+        return aliasGroups.contains { g in g.contains { $0.normalizedKey == x } && g.contains { $0.normalizedKey == y } }
     }
 
     // MARK: - Apple Music (iTunes Search API)
@@ -129,13 +139,17 @@ enum Catalogs {
             guard !artist.isEmpty || !album.isEmpty else { return nil }
             var collections: [Item] = []
             for country in ["us", "ua"] {
-                let term = [artist, baseAlbumText(album)].filter { !$0.isEmpty }.joined(separator: " ")
-                let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "25", "country": country])
-                if let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4) {
-                    collections += r.results.filter { c in
-                        guard c.collectionId != nil else { return false }
-                        let ca = c.artistName ?? ""
-                        return artist.isEmpty || Catalogs.artistMatches(ca, artist) || Catalogs.artistMatches(TagPolisher.splitArtist(ca, known: [], albumArtist: "").main, artist)
+                // Ім'я, його псевдоніми (Ye ↔ Kanye West), а потім лише назва альбому.
+                var terms = Catalogs.aliases(of: artist).map { [$0, baseAlbumText(album)].filter { !$0.isEmpty }.joined(separator: " ") }
+                if !album.isEmpty { terms.append(baseAlbumText(album)) }
+                for term in terms where collections.isEmpty && !term.isEmpty {
+                    let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "50", "country": country])
+                    if let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4) {
+                        collections += r.results.filter { c in
+                            guard c.collectionId != nil else { return false }
+                            let ca = c.artistName ?? ""
+                            return artist.isEmpty || Catalogs.artistMatches(ca, artist) || Catalogs.artistMatches(TagPolisher.splitArtist(ca, known: [], albumArtist: "").main, artist)
+                        }
                     }
                 }
                 // Пісня → її альбом: якщо назву альбому не знаємо або пошук альбому нічого не дав.
@@ -162,8 +176,8 @@ enum Catalogs {
                 let s = Catalogs.score(a, items: items, wantAlbum: album)
                 if s > (best?.1 ?? Int.min) { best = (a, s) }
             }
-            // Потрібен хоч один збіг треку, інакше це не той альбом.
-            guard let b = best, b.1 >= 100 else { return nil }
+            // Потрібен хоч один збіг треку або точна назва альбому, інакше це не той альбом.
+            guard let b = best, b.1 >= 100 || (!album.isEmpty && Catalogs.baseAlbum(b.0.title) == want) else { return nil }
             return b.0
         }
 
@@ -223,7 +237,7 @@ enum Catalogs {
                 let s = Catalogs.score(full, items: items, wantAlbum: album)
                 if s > (best?.1 ?? Int.min) { best = (full, s) }
             }
-            guard let b = best, b.1 >= 100 else { return nil }
+            guard let b = best, b.1 >= 100 || Catalogs.baseAlbum(b.0.title) == Catalogs.baseAlbum(album) else { return nil }
             return b.0
         }
 

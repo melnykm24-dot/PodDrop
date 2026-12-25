@@ -214,7 +214,7 @@ struct AlbumCell: View {
     let album: LibAlbum
     @State private var targeted = false
     @State private var sources: [TagTarget] = []
-
+    @State private var info: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -234,6 +234,7 @@ struct AlbumCell: View {
         .frame(width: 160)
         .contentShape(Rectangle())
         .contextMenu {
+            Button("Редагувати альбом…") { info = album.itemIDs }
             Button("Обкладинка…") { if let d = AppState.pickImage() { state.setCover(album.itemIDs, data: d) } }
             Button("Знайти теги в інтернеті…") {
                 sources = album.itemIDs.compactMap { state.copy.item($0) }.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) }
@@ -248,6 +249,9 @@ struct AlbumCell: View {
         .sheet(isPresented: Binding(get: { !sources.isEmpty }, set: { if !$0 { sources = [] } })) {
             TagSourcesView(targets: sources) { result, cover in state.applyTagSource(result, cover: cover) }
         }
+        .sheet(isPresented: Binding(get: { !info.isEmpty }, set: { if !$0 { info = [] } })) {
+            InfoSheet(ids: info)
+        }
     }
 }
 
@@ -257,6 +261,8 @@ struct AlbumDetail: View {
     var backTitle = "Альбоми"
     var back: () -> Void
     @State private var targeted = false
+    @State private var infoFor: [String] = []
+    @State private var sources: [TagTarget] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -283,11 +289,23 @@ struct AlbumDetail: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                VStack(alignment: .trailing, spacing: 8) {
+                    Button { infoFor = album.itemIDs } label: { Label("Редагувати альбом…", systemImage: "pencil") }
+                    Button { sources = album.itemIDs.compactMap { state.copy.item($0) }.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) } } label: {
+                        Label("Знайти теги в інтернеті…", systemImage: "magnifyingglass")
+                    }
+                }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
             Divider()
             let map = state.copy.byID
             ItemsTable(items: album.itemIDs.compactMap { map[$0] }, kind: .music, keepOrder: true)
+        }
+        .sheet(isPresented: Binding(get: { !infoFor.isEmpty }, set: { if !$0 { infoFor = [] } })) {
+            InfoSheet(ids: infoFor)
+        }
+        .sheet(isPresented: Binding(get: { !sources.isEmpty }, set: { if !$0 { sources = [] } })) {
+            TagSourcesView(targets: sources) { result, cover in state.applyTagSource(result, cover: cover) }
         }
     }
 }
@@ -495,14 +513,19 @@ struct InfoSheet: View {
                     Button("Змінити обкладинку…") { if let d = AppState.pickImage() { newCover = d } }.buttonStyle(.link)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(items.count == 1 ? items[0].displayTitle : "\(items.count) об'єктів").font(.title2.bold()).lineLimit(1)
+                    Text(items.count == 1 ? items[0].displayTitle : "\(items.count) пісень разом").font(.title2.bold()).lineLimit(1)
+                    if items.count > 1 {
+                        Text("Те, що змінюєш, запишеться в кожну вибрану пісню. Поля «різні» лишаються як є.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if items.count == 1, let i = items.first {
                         Text([i.codecLabel, Fmt.duration(i.duration), Fmt.bytes(i.size), i.state == .added ? "ще не на iPod" : nil]
                                 .compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                        row(.title); row(.artist)
+                        if items.count == 1 { row(.title) }
+                        row(.artist)
                         if isTV { row(.tvShow) } else { row(.album); row(.albumArtist) }
                         row(.genre)
                         GridRow {
@@ -510,7 +533,8 @@ struct InfoSheet: View {
                             HStack {
                                 if isTV { field(.season, width: 60); field(.episode, width: 60) }
                                 else {
-                                    field(.track, width: 50); Text("з").foregroundStyle(.secondary); field(.trackCount, width: 50)
+                                    if items.count == 1 { field(.track, width: 50); Text("з").foregroundStyle(.secondary) } else { Text("треків").foregroundStyle(.secondary) }
+                                    field(.trackCount, width: 50)
                                     Text("   диск").foregroundStyle(.secondary); field(.disc, width: 40); Text("з").foregroundStyle(.secondary); field(.discCount, width: 40)
                                 }
                             }
@@ -556,7 +580,11 @@ struct InfoSheet: View {
     }
 
     func field(_ f: TagField, width: CGFloat?) -> some View {
-        TextField(original[f] == mixed ? mixed : "", text: Binding(get: { values[f] == mixed ? "" : values[f] ?? "" }, set: { values[f] = $0 }))
+        TextField(original[f] == mixed ? "різні" : "", text: Binding(get: { values[f] == mixed ? "" : values[f] ?? "" }, set: { new in
+            // Поле «різні» лишається «різні», доки в ньому справді щось не написали.
+            let shown = values[f] == mixed ? "" : values[f] ?? ""
+            if new != shown { values[f] = new }
+        }))
             .textFieldStyle(.roundedBorder)
             .frame(width: width)
     }
@@ -576,7 +604,12 @@ struct InfoSheet: View {
     }
 
     func save() {
-        let changed = TagField.allCases.filter { values[$0] != original[$0] && values[$0] != mixed }
+        let changed = TagField.allCases.filter { f in
+            guard values[f] != original[f], values[f] != mixed else { return false }
+            // Порожнє значення в полі, де в пісень різні значення, — це «не чіпати», а не «стерти всім».
+            if original[f] == mixed, (values[f] ?? "").trimmed.isEmpty { return false }
+            return true
+        }
         let comp = compilation != originalCompilation ? compilation : nil
         if !changed.isEmpty || comp != nil {
             state.editTags(ids, label: "Зміна тегів") { t in
@@ -667,5 +700,6 @@ extension AppState {
         }
         saveCopy()
         if let cover { setCover(Array(result.keys), data: cover) }
+        if let first = result.keys.first { keepOpenedAlbum(containing: first) }
     }
 }
