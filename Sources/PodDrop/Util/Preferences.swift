@@ -16,6 +16,7 @@ enum Pref {
     static let showMenuBarIcon = "showMenuBarIcon"
     static let compilationAlbumArtist = "compilationAlbumArtist"
     static let discogsToken = "discogsToken"
+    static let useCatalog = "useCatalog"       // теги за каталогом Apple Music (типово так)
     static let autoPolish = "autoPolish"       // автоперевірка тегів одразу (типово так)
     static let theme = "theme"                 // system / dark / light
     static let orangeAccent = "orangeAccent"

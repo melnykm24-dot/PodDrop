@@ -1,0 +1,250 @@
+import Foundation
+
+/// Альбом із каталогу (Apple Music чи Deezer): дані видання і список треків у правильному порядку.
+struct CatalogAlbum {
+    struct Track {
+        var title: String
+        var artist: String
+        var number: Int
+        var disc: Int
+        var duration: Double   // секунди
+    }
+    var source: String          // «Apple Music», «Deezer»
+    var title: String
+    var artist: String
+    var year: String
+    var genre: String
+    var trackCount: Int
+    var discCount: Int
+    var coverURL: URL?
+    var tracks: [Track]
+
+    func trackCount(onDisc d: Int) -> Int { tracks.filter { $0.disc == d }.count }
+}
+
+/// Пошук альбому в каталогах. Головне джерело — Apple Music (як просив Paul: «все за каталогом Apple»),
+/// запасне — Deezer. Обидва безкоштовні й без ключа.
+enum Catalogs {
+    /// Найкращий альбом для групи треків: збіг виконавця й назви, а при кількох виданнях —
+    /// те, де найбільше треків цієї групи збігається за назвою і тривалістю.
+    static func findAlbum(artist: String, album: String, items: [(title: String, duration: Double)]) async -> CatalogAlbum? {
+        if let a = await Apple.findAlbum(artist: artist, album: album, items: items) { return a }
+        if let d = await Deezer.findAlbum(artist: artist, album: album, items: items) { return d }
+        return nil
+    }
+
+    // MARK: - Зіставлення
+
+    static func baseTitle(_ s: String) -> String {
+        var x = s.replacingOccurrences(of: #"(?i)\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with)\s[^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
+        x = x.replacingOccurrences(of: #"(?i)\s+(feat\.?|ft\.?|featuring)\s.*$"#, with: "", options: .regularExpression)
+        return x.normalizedKey
+    }
+
+    /// Номер треку каталогу для кожного файлу (або nil). Спершу назва, потім тривалість.
+    static func match(_ items: [(title: String, duration: Double)], to album: CatalogAlbum) -> [Int?] {
+        var used = Set<Int>()
+        var out: [Int?] = Array(repeating: nil, count: items.count)
+        // 1. Назва збігається (без фітів) і тривалість близька.
+        for (i, it) in items.enumerated() {
+            let t = baseTitle(it.title)
+            guard !t.isEmpty else { continue }
+            let cands = album.tracks.indices.filter { !used.contains($0) && baseTitle(album.tracks[$0].title) == t }
+            let best = cands.min { abs(album.tracks[$0].duration - it.duration) < abs(album.tracks[$1].duration - it.duration) }
+            if let b = best, it.duration <= 0 || album.tracks[b].duration <= 0 || abs(album.tracks[b].duration - it.duration) < 15 {
+                out[i] = b; used.insert(b)
+            }
+        }
+        // 2. Назва починається однаково (скорочені назви файлів).
+        for (i, it) in items.enumerated() where out[i] == nil {
+            let t = baseTitle(it.title)
+            guard t.count >= 4 else { continue }
+            if let b = album.tracks.indices.first(where: { !used.contains($0) && {
+                let c = baseTitle(album.tracks[$0].title)
+                return c.hasPrefix(t) || t.hasPrefix(c)
+            }($0) && abs(album.tracks[$0].duration - it.duration) < 6 }) {
+                out[i] = b; used.insert(b)
+            }
+        }
+        // 3. Лише тривалість (±2 с), якщо назва зовсім інша (наприклад, «Track 03»).
+        for (i, it) in items.enumerated() where out[i] == nil && it.duration > 0 {
+            let cands = album.tracks.indices.filter { !used.contains($0) && abs(album.tracks[$0].duration - it.duration) < 2 }
+            if cands.count == 1 { out[i] = cands[0]; used.insert(cands[0]) }
+        }
+        return out
+    }
+
+    /// Оцінка видання: скільки файлів групи на ньому знайшлося, і наскільки збігається кількість треків.
+    static func score(_ album: CatalogAlbum, items: [(title: String, duration: Double)], wantAlbum: String) -> Int {
+        let matched = match(items, to: album).compactMap { $0 }.count
+        var s = matched * 100
+        if album.title.normalizedKey == wantAlbum.normalizedKey { s += 60 }
+        else if baseAlbum(album.title) == baseAlbum(wantAlbum) { s += 30 }
+        if album.tracks.count == items.count { s += 25 }
+        s -= abs(album.tracks.count - items.count)
+        return s
+    }
+
+    /// Назва альбому без позначок видання: «Bully (Deluxe)» → «bully».
+    static func baseAlbum(_ s: String) -> String {
+        s.replacingOccurrences(of: #"(?i)\s*[\(\[][^\)\]]*(deluxe|edition|version|remaster|expanded|bonus|anniversary)[^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\s+-\s+(single|ep)$"#, with: "", options: .regularExpression)
+            .normalizedKey
+    }
+
+    static func artistMatches(_ a: String, _ b: String) -> Bool {
+        let x = a.normalizedKey, y = b.normalizedKey
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        if x == y || x.hasPrefix(y) || y.hasPrefix(x) { return true }
+        // Відомі псевдоніми: Ye = Kanye West.
+        let aliases: [Set<String>] = [["ye", "kanyewest"], ["jayz", "shawncarter"], ["thecarters", "beyoncejayz"]]
+        return aliases.contains { $0.contains(x) && $0.contains(y) }
+    }
+
+    // MARK: - Apple Music (iTunes Search API)
+
+    enum Apple {
+        struct Item: Decodable {
+            let wrapperType: String?
+            let kind: String?
+            let collectionId: Int?
+            let collectionName: String?
+            let collectionCensoredName: String?
+            let artistName: String?
+            let collectionArtistName: String?
+            let trackName: String?
+            let trackNumber: Int?
+            let trackCount: Int?
+            let discNumber: Int?
+            let discCount: Int?
+            let trackTimeMillis: Int?
+            let releaseDate: String?
+            let primaryGenreName: String?
+            let artworkUrl100: String?
+            let collectionType: String?
+        }
+        struct R: Decodable { let results: [Item] }
+
+        static func findAlbum(artist: String, album: String, items: [(title: String, duration: Double)]) async -> CatalogAlbum? {
+            guard !artist.isEmpty || !album.isEmpty else { return nil }
+            var collections: [Item] = []
+            for country in ["us", "ua"] {
+                let term = [artist, baseAlbumText(album)].filter { !$0.isEmpty }.joined(separator: " ")
+                let url = URL.build("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "25", "country": country])
+                if let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4) {
+                    collections += r.results.filter { c in
+                        guard c.collectionId != nil else { return false }
+                        let ca = c.artistName ?? ""
+                        return artist.isEmpty || Catalogs.artistMatches(ca, artist) || Catalogs.artistMatches(TagPolisher.splitArtist(ca, known: [], albumArtist: "").main, artist)
+                    }
+                }
+                // Пісня → її альбом: якщо назву альбому не знаємо або пошук альбому нічого не дав.
+                if collections.isEmpty, let first = items.first(where: { !$0.title.isEmpty }) {
+                    let url2 = URL.build("https://itunes.apple.com/search", ["term": "\(artist) \(first.title)", "entity": "song", "limit": "25", "country": country])
+                    if let r = try? await HTTP.shared.json(R.self, url2, minInterval: 0.4) {
+                        collections += r.results.filter { Catalogs.artistMatches($0.artistName ?? "", artist) || artist.isEmpty }
+                    }
+                }
+                if !collections.isEmpty { break }
+            }
+            var seen = Set<Int>()
+            let ids = collections.compactMap(\.collectionId).filter { seen.insert($0).inserted }
+            // Альбоми з тією ж назвою (будь-яке видання) — першими; не більше 6 запитів.
+            let want = Catalogs.baseAlbum(album)
+            let ordered = ids.sorted { a, b in
+                let na = collections.first { $0.collectionId == a }?.collectionName ?? ""
+                let nb = collections.first { $0.collectionId == b }?.collectionName ?? ""
+                return (Catalogs.baseAlbum(na) == want ? 0 : 1, na.count) < (Catalogs.baseAlbum(nb) == want ? 0 : 1, nb.count)
+            }
+            var best: (CatalogAlbum, Int)?
+            for id in ordered.prefix(6) {
+                guard let a = await lookup(id) else { continue }
+                let s = Catalogs.score(a, items: items, wantAlbum: album)
+                if s > (best?.1 ?? Int.min) { best = (a, s) }
+            }
+            // Потрібен хоч один збіг треку, інакше це не той альбом.
+            guard let b = best, b.1 >= 100 else { return nil }
+            return b.0
+        }
+
+        static func baseAlbumText(_ s: String) -> String {
+            s.replacingOccurrences(of: #"(?i)\s*[\(\[][^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)\s+-\s+(single|ep)$"#, with: "", options: .regularExpression).trimmed
+        }
+
+        static func lookup(_ id: Int) async -> CatalogAlbum? {
+            for country in ["us", "ua"] {
+                let url = URL.build("https://itunes.apple.com/lookup", ["id": String(id), "entity": "song", "limit": "200", "country": country])
+                guard let r = try? await HTTP.shared.json(R.self, url, minInterval: 0.4),
+                      let c = r.results.first(where: { $0.wrapperType == "collection" }) else { continue }
+                let tracks = r.results.filter { $0.wrapperType == "track" && ($0.kind ?? "song") == "song" }
+                    .map { CatalogAlbum.Track(title: $0.trackName ?? "", artist: $0.artistName ?? "", number: $0.trackNumber ?? 0,
+                                              disc: max($0.discNumber ?? 1, 1), duration: Double($0.trackTimeMillis ?? 0) / 1000) }
+                    .sorted { ($0.disc, $0.number) < ($1.disc, $1.number) }
+                guard !tracks.isEmpty else { continue }
+                let art = c.artworkUrl100.flatMap { URL(string: $0.replacingOccurrences(of: "100x100bb", with: "1400x1400bb")) }
+                return CatalogAlbum(source: "Apple Music", title: c.collectionName ?? "", artist: c.artistName ?? "",
+                                    year: String((c.releaseDate ?? "").prefix(4)), genre: c.primaryGenreName ?? "",
+                                    trackCount: c.trackCount ?? tracks.count, discCount: tracks.map(\.disc).max() ?? 1,
+                                    coverURL: art, tracks: tracks)
+            }
+            return nil
+        }
+    }
+
+    // MARK: - Deezer (запасний каталог)
+
+    enum Deezer {
+        struct Search: Decodable { struct A: Decodable { let id: Int; let title: String; let artist: Artist? }; let data: [A]? }
+        struct Artist: Decodable { let name: String }
+        struct Album: Decodable {
+            let title: String
+            let artist: Artist?
+            let release_date: String?
+            let cover_xl: String?
+            let nb_tracks: Int?
+            let genres: Genres?
+            struct Genres: Decodable { let data: [G]?; struct G: Decodable { let name: String } }
+        }
+        struct Tracks: Decodable {
+            struct T: Decodable { let title: String; let duration: Int?; let track_position: Int?; let disk_number: Int?; let artist: Artist?; let contributors: [Artist]? }
+            let data: [T]?
+            let next: String?
+        }
+
+        static func findAlbum(artist: String, album: String, items: [(title: String, duration: Double)]) async -> CatalogAlbum? {
+            guard !album.isEmpty else { return nil }
+            let q = "artist:\"\(artist)\" album:\"\(Apple.baseAlbumText(album))\""
+            guard let r = try? await HTTP.shared.json(Search.self, URL.build("https://api.deezer.com/search/album", ["q": q, "limit": "10"]), minInterval: 0.3),
+                  let list = r.data else { return nil }
+            var best: (CatalogAlbum, Int)?
+            for a in list.prefix(4) where artist.isEmpty || Catalogs.artistMatches(a.artist?.name ?? "", artist) {
+                guard let full = await fetchAlbum(a.id) else { continue }
+                let s = Catalogs.score(full, items: items, wantAlbum: album)
+                if s > (best?.1 ?? Int.min) { best = (full, s) }
+            }
+            guard let b = best, b.1 >= 100 else { return nil }
+            return b.0
+        }
+
+        static func fetchAlbum(_ id: Int) async -> CatalogAlbum? {
+            guard let a = try? await HTTP.shared.json(Album.self, URL(string: "https://api.deezer.com/album/\(id)")!, minInterval: 0.3) else { return nil }
+            var tracks: [CatalogAlbum.Track] = []
+            var next: URL? = URL(string: "https://api.deezer.com/album/\(id)/tracks?limit=100")
+            while let u = next, tracks.count < 300 {
+                guard let t = try? await HTTP.shared.json(Tracks.self, u, minInterval: 0.3) else { break }
+                for x in t.data ?? [] {
+                    let names = (x.contributors?.map(\.name) ?? []).filter { !$0.isEmpty }
+                    let artistText = names.count > 1 ? TagPolisher.guestsText(names) : (x.artist?.name ?? "")
+                    tracks.append(.init(title: x.title, artist: artistText, number: x.track_position ?? 0, disc: max(x.disk_number ?? 1, 1), duration: Double(x.duration ?? 0)))
+                }
+                next = t.next.flatMap(URL.init(string:))
+            }
+            guard !tracks.isEmpty else { return nil }
+            tracks.sort { ($0.disc, $0.number) < ($1.disc, $1.number) }
+            return CatalogAlbum(source: "Deezer", title: a.title, artist: a.artist?.name ?? "", year: String((a.release_date ?? "").prefix(4)),
+                                genre: a.genres?.data?.first?.name ?? "", trackCount: a.nb_tracks ?? tracks.count,
+                                discCount: tracks.map(\.disc).max() ?? 1, coverURL: a.cover_xl.flatMap(URL.init(string:)), tracks: tracks)
+        }
+    }
+}

@@ -103,6 +103,18 @@ enum TagPolisher {
         return (a, [])
     }
 
+    /// Усі учасники: «A feat. B & C», «A, B x C» → [A, B, C].
+    static func allParts(_ a: String) -> [String] {
+        var x = a.replacingOccurrences(of: strongFeat, with: " & ", options: .regularExpression)
+        x = x.replacingOccurrences(of: #"[\(\)\[\]]"#, with: " ", options: .regularExpression)
+        x = x.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        var parts = [x]
+        for sep in [" & ", ", ", " x ", " X ", " × ", " and ", " + ", "; ", ";", " / ", " with ", " With ", " vs. ", " vs "] {
+            parts = parts.flatMap { $0.components(separatedBy: sep) }
+        }
+        return parts.map { $0.trimmed }.filter { !$0.isEmpty }
+    }
+
     static func splitGuests(_ s: String) -> [String] {
         var parts = [s]
         for sep in [" & ", ", ", " x ", " X ", " × ", " and ", " + ", "; ", ";", " / "] {
@@ -149,7 +161,17 @@ enum TagPolisher {
         if !r.albumArtist.isEmpty, !variousArtists.contains(r.albumArtist.normalizedKey) {
             knownSet.insert(splitArtist(r.albumArtist, known: [], albumArtist: "").main.normalizedKey)
         }
-        let split = splitArtist(r.artist, known: knownSet, albumArtist: r.albumArtist)
+        // Правило Paul: у виконавці — тільки виконавець альбому, якщо він серед учасників треку
+        // («Kanye West & Ty Dolla $ign», «Ty Dolla $ign & Kanye West» на альбомі Kanye West → Kanye West + гість).
+        var split = splitArtist(r.artist, known: knownSet, albumArtist: r.albumArtist)
+        if !r.albumArtist.isEmpty, !variousArtists.contains(r.albumArtist.normalizedKey),
+           r.artist.normalizedKey != r.albumArtist.normalizedKey, !looksLikeBand(r.artist) {
+            let parts = allParts(r.artist)
+            if parts.count > 1, let k = parts.firstIndex(where: { Catalogs.artistMatches($0, r.albumArtist) }) {
+                var guests = parts; guests.remove(at: k)
+                split = (r.albumArtist, guests)
+            }
+        }
         if !split.guests.isEmpty {
             r.artist = split.main
             let lower = r.title.lowercased()

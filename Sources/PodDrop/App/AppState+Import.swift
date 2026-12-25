@@ -230,12 +230,15 @@ extension AppState {
                 }
                 groups[gi].items[ii] = item
             }
+            // 2б. Каталог Apple Music (запасний — Deezer): назви, виконавець, рік, порядок треків і дисків — як у каталозі.
+            await applyCatalog(gi, pending: pending)
+
             // Однакове оформлення всіх тегів. Назви з MusicBrainz не чіпаємо (там уже правильний регістр, «DAMN.» лишається «DAMN.»),
             // лише шліфуємо знаки й фіти; теги з файлу ще й чистимо від сміття.
             let known = knownArtists.union(TagPolisher.knownArtists(groups[gi].items.map(\.tags)))
             for ii in pending where groups[gi].items[ii].info?.isSupported == true {
                 let item = groups[gi].items[ii]
-                let base = item.releaseID == nil ? TagCleaner.clean(item.tags, kind: item.kind) : item.tags
+                let base = (item.releaseID == nil && item.catalog == nil) ? TagCleaner.clean(item.tags, kind: item.kind) : item.tags
                 groups[gi].items[ii].tags = TagPolisher.polish(base, kind: item.kind, known: known)
             }
 
@@ -267,6 +270,9 @@ extension AppState {
                 if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall {
                     if let cached = coverCache[albumKey] {
                         item.cover = cached
+                    } else if let u = item.catalogCoverURL, let d = try? await HTTP.shared.data(u), ImageUtil.pixelSize(d) != nil {
+                        item.cover = d
+                        coverCache[albumKey] = d
                     } else if let found = await CoverArt.find(releaseID: item.releaseID, releaseGroupID: item.releaseGroupID,
                                                                artist: item.tags.albumArtist.isEmpty ? item.tags.artist : item.tags.albumArtist,
                                                                album: item.tags.album, title: item.tags.title) {
@@ -428,5 +434,58 @@ extension AppState {
             try MP4Tagger.write(tags: tags, cover: item.cover, kind: item.kind, to: outURL)
         }
         return (outURL, tags)
+    }
+    /// Теги за каталогом: для кожного альбому групи шукає видання в Apple Music (потім Deezer) і бере звідти
+    /// назви треків, виконавців, альбом, рік, жанр, номери треків і дисків та обкладинку.
+    /// Якщо ніде не знайшлося — лишаються теги з MusicBrainz або з файлу, а трек позначається «не знайдено в каталозі».
+    func applyCatalog(_ gi: Int, pending: [Int]) async {
+        let music = pending.filter { groups[gi].items[$0].kind == .music && groups[gi].items[$0].info?.isSupported == true }
+        guard !music.isEmpty, Pref.d.object(forKey: Pref.useCatalog) as? Bool ?? true else { return }
+        // Альбоми групи: виконавець альбому (або головний виконавець) + назва альбому.
+        let clusters = Dictionary(grouping: music) { i -> String in
+            let t = groups[gi].items[i].tags
+            let who = t.albumArtist.isEmpty ? TagPolisher.splitArtist(t.artist, known: [], albumArtist: "").main : t.albumArtist
+            return who.normalizedKey + "|" + Catalogs.baseAlbum(t.album)
+        }
+        for (_, idx) in clusters {
+            let first = groups[gi].items[idx[0]].tags
+            let who = first.albumArtist.isEmpty ? TagPolisher.splitArtist(first.artist, known: [], albumArtist: "").main : first.albumArtist
+            busy = "Каталог Apple Music: \(first.album.isEmpty ? who : first.album)"
+            let probes = idx.map { (title: groups[gi].items[$0].tags.title, duration: groups[gi].items[$0].info?.duration ?? 0) }
+            guard let album = await Catalogs.findAlbum(artist: who, album: first.album, items: probes) else {
+                for i in idx where groups[gi].items[i].releaseID == nil {
+                    groups[gi].items[i].recognitionNote = "Не знайдено в каталозі: теги з файлу, перевір їх вручну."
+                    groups[gi].items[i].diag.append("Каталог: альбому немає ні в Apple Music, ні в Deezer.")
+                }
+                for i in idx where groups[gi].items[i].releaseID != nil { groups[gi].items[i].catalog = "MusicBrainz" }
+                continue
+            }
+            let matches = Catalogs.match(probes, to: album)
+            for (k, i) in idx.enumerated() {
+                guard let m = matches[k] else {
+                    groups[gi].items[i].diag.append("Каталог: «\(album.title)» знайдено (\(album.source)), але цього треку в ньому не знайшлося.")
+                    continue
+                }
+                let tr = album.tracks[m]
+                var t = groups[gi].items[i].tags
+                t.title = tr.title
+                t.artist = tr.artist.isEmpty ? album.artist : tr.artist
+                t.albumArtist = album.artist
+                t.album = album.title
+                if !album.year.isEmpty { t.year = album.year }
+                if !album.genre.isEmpty { t.genre = album.genre }
+                t.trackNumber = tr.number
+                t.trackCount = album.trackCount(onDisc: tr.disc)
+                t.discNumber = tr.disc
+                t.discCount = album.discCount
+                t.compilation = TagPolisher.variousArtists.contains(album.artist.normalizedKey)
+                groups[gi].items[i].tags = t
+                groups[gi].items[i].catalog = album.source
+                groups[gi].items[i].catalogCoverURL = album.coverURL
+                groups[gi].items[i].recognitionNote = nil
+                if groups[gi].items[i].recognizedBy == nil { groups[gi].items[i].recognizedBy = "за каталогом" }
+                groups[gi].items[i].diag.append("Каталог \(album.source): «\(album.title)», \(album.year), диск \(tr.disc), трек \(tr.number).")
+            }
+        }
     }
 }

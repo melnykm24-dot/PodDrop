@@ -17,10 +17,13 @@ jobs:
       - name: Тести (звук біт у біт, спектр, обкладинки, теги, запис на несправжній iPod)
         env:
           PODSYNC_PATH: ${{ github.workspace }}/.build-helper/podsync
-        run: swift test --skip MusicBrainzTests
+        run: swift test --skip MusicBrainzTests --skip CatalogLiveTests
       - name: Живі тести MusicBrainz (не блокують збірку)
         continue-on-error: true
         run: swift test --filter MusicBrainzTests
+      - name: Живі тести каталогу Apple Music і Deezer (не блокують збірку)
+        continue-on-error: true
+        run: swift test --filter CatalogLiveTests 2>&1 | grep -E "КАТАЛОГ|^  |error|passed|failed" | head -150
       - name: Зібрати програму і DMG
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

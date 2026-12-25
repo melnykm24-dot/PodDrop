@@ -21,6 +21,8 @@ struct ImportItem: Identifiable {
     var diag: [String] = []                  // подробиці розпізнавання (видно в меню треку)
     var recognizedBy: String?          // «за звуком», «за назвою», nil
     var recognitionNote: String?       // чому не впізнано (показується під треком)
+    var catalog: String?               // звідки теги: «Apple Music», «Deezer», «MusicBrainz»
+    var catalogCoverURL: URL?          // обкладинка видання з каталогу
     var status: ImportItemStatus = .waiting
     var include = true
     var keepLossy = false

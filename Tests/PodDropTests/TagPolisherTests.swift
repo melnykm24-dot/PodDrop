@@ -28,6 +28,30 @@ final class TagPolisherTests: XCTestCase {
         XCTAssertEqual(TagPolisher.polish(t("S", "AC/DC"), kind: .music).artist, "AC/DC")
     }
 
+    func testAlbumArtistIsTheOnlyArtist() {
+        // Як в Apple Music: на альбомі Kanye West гість може стояти першим, а Ye — псевдонім.
+        let r1 = TagPolisher.polish(t("Song", "Ty Dolla $ign & Kanye West", album: "Bully (Deluxe)", albumArtist: "Kanye West"), kind: .music)
+        XCTAssertEqual(r1.artist, "Kanye West"); XCTAssertEqual(r1.title, "Song (feat. Ty Dolla $ign)")
+        let r2 = TagPolisher.polish(t("Song", "Ye, Travis Scott & Future", album: "Bully (Deluxe)", albumArtist: "Kanye West"), kind: .music)
+        XCTAssertEqual(r2.artist, "Kanye West"); XCTAssertEqual(r2.title, "Song (feat. Travis Scott & Future)")
+        // Назва з каталогу вже має фіт — не дублюємо.
+        let r3 = TagPolisher.polish(t("Song (feat. Future)", "Kanye West & Future", albumArtist: "Kanye West"), kind: .music)
+        XCTAssertEqual(r3.title, "Song (feat. Future)")
+    }
+
+    func testCatalogMatchingKeepsCatalogOrder() {
+        let album = CatalogAlbum(source: "Apple Music", title: "Bully (Deluxe)", artist: "Kanye West", year: "2026", genre: "Hip-Hop/Rap",
+                                 trackCount: 3, discCount: 1, coverURL: nil, tracks: [
+            .init(title: "Intro", artist: "Kanye West", number: 1, disc: 1, duration: 60),
+            .init(title: "Bully (feat. Someone)", artist: "Kanye West & Someone", number: 2, disc: 1, duration: 200),
+            .init(title: "Outro", artist: "Kanye West", number: 3, disc: 1, duration: 120)
+        ])
+        let m = Catalogs.match([(title: "Outro", duration: 121), (title: "Bully", duration: 199), (title: "Track 01", duration: 60.5)], to: album)
+        XCTAssertEqual(m, [2, 1, 0])
+        XCTAssertEqual(Catalogs.baseAlbum("Bully (Deluxe)"), Catalogs.baseAlbum("Bully"))
+        XCTAssertTrue(Catalogs.artistMatches("Ye", "Kanye West"))
+    }
+
     func testLibraryDoesNotConfirmItsOwnDuos() {
         // Раніше «Ye & Ty Dolla $ign», що трапляється кілька разів, вважався окремим виконавцем і не ділився.
         let items: [(id: String, tags: TrackTags, kind: MediaKind)] = [
