@@ -2,7 +2,7 @@ name: Зібрати PodDrop
 
 on:
   push:
-    branches: [main, v1.3]
+    branches: [main, v1.3, ui-fix]
   workflow_dispatch:
 
 jobs:

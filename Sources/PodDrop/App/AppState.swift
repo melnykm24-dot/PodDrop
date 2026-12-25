@@ -46,7 +46,50 @@ final class AppState: ObservableObject {
     /// Повна копія iPod на Маку (видно й без iPod).
     @Published var copy: IPodCopy
     @Published var groups: [ImportGroup] = []
-    @Published var section: AppSection = .albums
+    @Published var section: AppSection = .albums {
+        didSet {
+            guard oldValue != section else { return }
+            if !navigating { navBack.append(NavLocation(section: oldValue, album: openedAlbum, artist: openedArtist)); navForward = [] }
+            if !navigating { navigatingReset = true; openedAlbum = nil; navigatingReset = false }
+        }
+    }
+    /// Відкритий альбом (у «Альбомах» чи «Виконавцях»), щоб працювала стрілка «Назад».
+    @Published var openedAlbum: String? {
+        didSet {
+            guard oldValue != openedAlbum, !navigating, !navigatingReset else { return }
+            navBack.append(NavLocation(section: section, album: oldValue, artist: openedArtist)); navForward = []
+        }
+    }
+    @Published var openedArtist: String?
+    @Published var navBack: [NavLocation] = []
+    @Published var navForward: [NavLocation] = []
+    private var navigating = false
+    private var navigatingReset = false
+
+    struct NavLocation: Equatable { var section: AppSection; var album: String?; var artist: String? }
+
+    var canGoBack: Bool { !navBack.isEmpty }
+    var canGoForward: Bool { !navForward.isEmpty }
+
+    func goBack() {
+        guard let to = navBack.popLast() else { return }
+        navForward.append(NavLocation(section: section, album: openedAlbum, artist: openedArtist))
+        jump(to)
+    }
+
+    func goForward() {
+        guard let to = navForward.popLast() else { return }
+        navBack.append(NavLocation(section: section, album: openedAlbum, artist: openedArtist))
+        jump(to)
+    }
+
+    private func jump(_ to: NavLocation) {
+        navigating = true
+        section = to.section
+        openedArtist = to.artist
+        openedAlbum = to.album
+        navigating = false
+    }
     @Published var busy: String?            // що зараз робиться (показується внизу)
     @Published var progress: Double?
     /// Підключений iPod (диск).
@@ -59,6 +102,8 @@ final class AppState: ObservableObject {
     @Published var isSyncing = false
     /// Пропозиції автоперевірки для вже наявної бібліотеки iPod (id → нові теги).
     @Published var polishSuggestions: [String: TrackTags] = [:]
+    /// Скільки треків автоперевірка щойно виправила (для смужки «Скасувати»).
+    @Published var autoPolished = 0
     /// Стан до останніх змін (кнопка «Скасувати», ⌘Z).
     @Published var undoStack: [IPodCopy] = []
     @Published var askQuitMusic = false
@@ -102,6 +147,9 @@ final class AppState: ObservableObject {
         }
         if let i = args.firstIndex(of: "--import"), args.count > i + 1 {
             importURLs([URL(fileURLWithPath: args[i + 1])])
+        }
+        if args.contains("--demo-banner") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.autoPolished = 7 }
         }
         if let i = args.firstIndex(of: "--frame"), args.count > i + 1 {
             let parts = args[i + 1].split(separator: ",").compactMap { Double($0) }

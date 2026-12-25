@@ -12,11 +12,33 @@ final class TagPolisherTests: XCTestCase {
         XCTAssertEqual(r.title, "Song (feat. Jay-Z & Rihanna)")
     }
 
-    func testAmpersandOnlyForKnownArtist() {
-        let known: Set<String> = ["kanyewest"]
-        XCTAssertEqual(TagPolisher.polish(t("S", "Kanye West & Rick Ross"), kind: .music, known: known).artist, "Kanye West")
-        XCTAssertEqual(TagPolisher.polish(t("S", "Simon & Garfunkel"), kind: .music, known: known).artist, "Simon & Garfunkel")
-        XCTAssertEqual(TagPolisher.polish(t("S", "Earth, Wind & Fire"), kind: .music, known: known).artist, "Earth, Wind & Fire")
+    func testAllGuestsGoToTitle() {
+        // Правило Paul: у виконавці тільки головний, гості — у назву.
+        let r1 = TagPolisher.polish(t("Carnival", "Ye & Ty Dolla $ign", album: "Vultures 1", albumArtist: "Ye"), kind: .music)
+        XCTAssertEqual(r1.artist, "Ye"); XCTAssertEqual(r1.title, "Carnival (feat. Ty Dolla $ign)")
+        let r2 = TagPolisher.polish(t("S", "Ye, Travis Scott & Future"), kind: .music)
+        XCTAssertEqual(r2.artist, "Ye"); XCTAssertEqual(r2.title, "S (feat. Travis Scott & Future)")
+        XCTAssertEqual(TagPolisher.polish(t("S", "Ye x Travis Scott"), kind: .music).artist, "Ye")
+        XCTAssertEqual(TagPolisher.polish(t("S", "Ye; Travis Scott"), kind: .music).artist, "Ye")
+        XCTAssertEqual(TagPolisher.polish(t("S", "Ye with Travis Scott"), kind: .music).artist, "Ye")
+        // Гурти не чіпаємо.
+        XCTAssertEqual(TagPolisher.polish(t("S", "Simon & Garfunkel"), kind: .music).artist, "Simon & Garfunkel")
+        XCTAssertEqual(TagPolisher.polish(t("S", "Earth, Wind & Fire"), kind: .music).artist, "Earth, Wind & Fire")
+        XCTAssertEqual(TagPolisher.polish(t("S", "Bob Marley & The Wailers"), kind: .music).artist, "Bob Marley & The Wailers")
+        XCTAssertEqual(TagPolisher.polish(t("S", "AC/DC"), kind: .music).artist, "AC/DC")
+    }
+
+    func testLibraryDoesNotConfirmItsOwnDuos() {
+        // Раніше «Ye & Ty Dolla $ign», що трапляється кілька разів, вважався окремим виконавцем і не ділився.
+        let items: [(id: String, tags: TrackTags, kind: MediaKind)] = [
+            ("1", t("Talking", "Ye & North West", album: "Vultures 1", albumArtist: "Ye"), .music),
+            ("2", t("Carnival", "Ye & Ty Dolla $ign", album: "Vultures 1", albumArtist: "Ye & Ty Dolla $ign"), .music),
+            ("3", t("Back to Me", "Ye & Ty Dolla $ign", album: "Vultures 1", albumArtist: "Ye"), .music)
+        ]
+        let r = TagPolisher.polishLibrary(items)
+        XCTAssertEqual(r["1"]?.artist, "Ye")
+        XCTAssertEqual(r["3"]?.artist, "Ye")
+        XCTAssertEqual(r["3"]?.title, "Back to Me (feat. Ty Dolla $ign)")
     }
 
     func testDuoAlbumArtistStaysDuo() {

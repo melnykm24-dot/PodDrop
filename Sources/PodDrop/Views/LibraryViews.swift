@@ -174,7 +174,6 @@ struct AlbumsView: View {
     @EnvironmentObject var state: AppState
     var artist: String? = nil
     var search: String = ""
-    @State private var opened: String?
 
     var albums: [LibAlbum] {
         let k = search.normalizedKey
@@ -185,14 +184,14 @@ struct AlbumsView: View {
     }
 
     var body: some View {
-        if let id = opened, let album = state.copy.albums.first(where: { $0.id == id }) {
-            AlbumDetail(album: album) { opened = nil }
+        if let id = state.openedAlbum, let album = state.copy.albums.first(where: { $0.id == id }) {
+            AlbumDetail(album: album, backTitle: artist ?? "Альбоми") { state.goBack() }
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20)], spacing: 22) {
                     ForEach(albums) { a in
                         AlbumCell(album: a)
-                            .onTapGesture { opened = a.id }
+                            .onTapGesture { state.openedAlbum = a.id }
                     }
                 }
                 .padding(20)
@@ -205,7 +204,7 @@ struct AlbumsView: View {
                     }
                 }
             }
-            .onChange(of: artist) { _ in opened = nil }
+
         }
     }
 }
@@ -255,11 +254,17 @@ struct AlbumCell: View {
 struct AlbumDetail: View {
     @EnvironmentObject var state: AppState
     let album: LibAlbum
+    var backTitle = "Альбоми"
     var back: () -> Void
     @State private var targeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Button { back() } label: { Label(backTitle, systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                .buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+                .keyboardShortcut(.escape, modifiers: [])
+                .padding(.horizontal, 20).padding(.top, 12)
+                .help("Назад (⌘[ або Esc)")
             HStack(alignment: .bottom, spacing: 18) {
                 CoverView(path: album.coverFile, size: 150, corner: 10)
                     .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
@@ -278,9 +283,8 @@ struct AlbumDetail: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { back() } label: { Label("Усі альбоми", systemImage: "chevron.left") }
             }
-            .padding(20)
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
             Divider()
             let map = state.copy.byID
             ItemsTable(items: album.itemIDs.compactMap { map[$0] }, kind: .music, keepOrder: true)
@@ -293,7 +297,6 @@ struct AlbumDetail: View {
 struct ArtistsView: View {
     @EnvironmentObject var state: AppState
     var search: String = ""
-    @State private var selected: String?
 
     var artists: [String] {
         let k = search.normalizedKey
@@ -302,11 +305,13 @@ struct ArtistsView: View {
 
     var body: some View {
         HSplitView {
-            List(artists, id: \.self, selection: $selected) { a in
+            List(artists, id: \.self, selection: Binding(get: { state.openedArtist }, set: { v in
+                if v != state.openedArtist { state.openedAlbum = nil; state.openedArtist = v }
+            })) { a in
                 Text(a).lineLimit(1)
             }
             .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
-            if let a = selected {
+            if let a = state.openedArtist {
                 AlbumsView(artist: a)
             } else {
                 VStack {
@@ -317,7 +322,7 @@ struct ArtistsView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .onAppear { if selected == nil { selected = artists.first } }
+        .onAppear { if state.openedArtist == nil { state.openedArtist = artists.first } }
     }
 }
 

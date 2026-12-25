@@ -165,9 +165,13 @@ extension AppState {
         let candidates = copy.visible.filter { $0.state == .synced && ($0.kind == .music || $0.kind == .musicVideo) }
         let result = TagPolisher.polishLibrary(candidates.map { ($0.id, $0.tags, $0.kind) })
         polishSuggestions = result
+        // Простота: виправляємо одразу, а скасувати можна одним натиском.
+        if !result.isEmpty, Pref.d.object(forKey: Pref.autoPolish) as? Bool ?? true {
+            applySuggestions(auto: true)
+        }
     }
 
-    func applySuggestions() {
+    func applySuggestions(auto: Bool = false) {
         guard !polishSuggestions.isEmpty else { return }
         pushUndo("Автоперевірка тегів")
         var n = 0
@@ -179,6 +183,7 @@ extension AppState {
         }
         polishSuggestions = [:]
         saveCopy()
+        autoPolished = n
         log("Автоперевірка: виправлено теги в \(n) трек(ах).")
     }
 

@@ -16,6 +16,7 @@ enum Pref {
     static let showMenuBarIcon = "showMenuBarIcon"
     static let compilationAlbumArtist = "compilationAlbumArtist"
     static let discogsToken = "discogsToken"
+    static let autoPolish = "autoPolish"       // автоперевірка тегів одразу (типово так)
     static let theme = "theme"                 // system / dark / light
     static let orangeAccent = "orangeAccent"
     static let renamePattern = "renamePattern"

@@ -48,8 +48,9 @@ jobs:
             osascript -e 'tell application "PodDrop" to quit' || true
             sleep 3; killall PodDrop 2>/dev/null || true; sleep 1
           }
-          shoot dark-add dark --show add --import "$F" --then songs
-          shoot old-look dark --show songs --keep-fullsize
+          shoot banner-old dark --show songs --demo-banner --old-banner
+          shoot banner-new dark --show songs --demo-banner
+          shoot banner-new-light light --show songs --demo-banner
           # iPod підключають, коли програма вже працює (як у Paul): панель міняється на льоту.
           hdiutil detach /Volumes/IPOD || true
           for v in fix old; do

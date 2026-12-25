@@ -45,10 +45,32 @@ enum TagPolisher {
 
     /// Завжди означають гостя: feat., ft., featuring.
     static let strongFeat = #"(?i)\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring)\s+"#
-    /// Можуть бути частиною назви гурту («Simon & Garfunkel»), тож ділимо, лише якщо перша частина — відомий виконавець.
-    static let weakSeparators = [" & ", " x ", " X ", " with ", " With ", " vs. ", " vs ", " Vs. ", ", ", " + "]
+    /// Роздільники гостей. Правило Paul: у виконавці лишається тільки головний, усі гості йдуть у назву «(feat. …)».
+    static let weakSeparators = [" & ", " x ", " X ", " × ", " with ", " With ", " vs. ", " vs ", " Vs. ", ", ", " + ", "; ", ";", " / "]
 
-    /// Ділить виконавця на головного і гостей. known — нормалізовані імена, що зустрічаються як окремі виконавці.
+    /// Відомі гурти й дуети, у назві яких є «&», «,» чи «and» — їх не ділимо.
+    static let bandNames: Set<String> = [
+        "simon & garfunkel", "earth, wind & fire", "crosby, stills, nash & young", "crosby, stills & nash",
+        "hall & oates", "daryl hall & john oates", "brooks & dunn", "florence + the machine", "mumford & sons",
+        "belle & sebastian", "sly & the family stone", "kc & the sunshine band", "echo & the bunnymen",
+        "years & years", "chase & status", "macklemore & ryan lewis", "peter, paul & mary", "emerson, lake & palmer",
+        "blood, sweat & tears", "sam & dave", "ike & tina turner", "captain & tennille", "the mamas & the papas",
+        "kool & the gang", "jan & dean", "eric b. & rakim", "dj jazzy jeff & the fresh prince", "salt-n-pepa",
+        "outkast", "run-dmc", "black eyed peas", "jay & silent bob", "dan + shay", "sonny & cher", "ashford & simpson",
+        "marina and the diamonds", "of monsters and men", "angus & julia stone", "matt and kim", "she & him",
+        "tegan and sara", "booker t. & the m.g.'s", "bell biv devoe", "c+c music factory", "air supply",
+        "ac/dc", "the rolling stones", "guns n' roses", "dj snake", "nik & jay", "mike + the mechanics",
+        "pentatonix", "hollywood undead", "boney m.", "modern talking", "ottawan", "time & space"
+    ].reduce(into: Set<String>()) { $0.insert($1.normalizedKey) }
+
+    static func looksLikeBand(_ a: String) -> Bool {
+        if bandNames.contains(a.normalizedKey) { return true }
+        // «Bob Marley & The Wailers», «Tom Petty and the Heartbreakers», «Florence + The Machine».
+        return a.range(of: #"(?i)\s(?:&|and|\+)\s+the\s"#, options: .regularExpression) != nil
+    }
+
+    /// Ділить виконавця на головного і гостей.
+    /// known — окремі виконавці без роздільників. Дует на весь альбом (виконавець = виконавець альбому) лишається дуетом.
     static func splitArtist(_ artist: String, known: Set<String>, albumArtist: String) -> (main: String, guests: [String]) {
         let a = artist.trimmed
         if a.isEmpty { return (a, []) }
@@ -59,26 +81,31 @@ enum TagPolisher {
             rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: "()[] "))
             if !main.isEmpty, !rest.isEmpty { return (main, splitGuests(rest)) }
         }
-        // 2. «&», «x», «with», «,» — лише якщо головний відомий окремо і це не дует-виконавець цілого альбому.
-        if a.normalizedKey == albumArtist.normalizedKey, !albumArtist.isEmpty { return (a, []) }
-        if known.contains(a.normalizedKey) { return (a, []) }   // «Simon & Garfunkel» сам по собі відомий
+        // 2. Дует чи гурт на весь альбом, відомий гурт — не ділимо.
+        if !albumArtist.isEmpty, a.normalizedKey == albumArtist.normalizedKey { return (a, []) }
+        if known.contains(a.normalizedKey) || looksLikeBand(a) { return (a, []) }
+        // 3. Інакше перший роздільник: «Ye & Travis Scott», «Ye, Ty Dolla $ign», «Ye x Ty», «Ye; Ty» → Ye + гості.
+        var first: Range<String.Index>?
         for sep in weakSeparators {
-            guard let r = a.range(of: sep) else { continue }
+            if let r = a.range(of: sep), first == nil || r.lowerBound < first!.lowerBound { first = r }
+        }
+        if let r = first {
             let main = String(a[..<r.lowerBound]).trimmed
             let rest = String(a[r.upperBound...]).trimmed
-            guard !main.isEmpty, !rest.isEmpty else { continue }
-            let mainKey = main.normalizedKey
-            let albumMain = albumArtist.normalizedKey == mainKey
-            if known.contains(mainKey) || albumMain {
-                return (main, splitGuests(rest))
-            }
+            if !main.isEmpty, !rest.isEmpty { return (main, splitGuests(rest)) }
+        }
+        // 4. «and» — лише коли головний відомий окремо («Simon and Garfunkel» не чіпаємо).
+        if let r = a.range(of: " and ") {
+            let main = String(a[..<r.lowerBound]).trimmed
+            let rest = String(a[r.upperBound...]).trimmed
+            if known.contains(main.normalizedKey), !rest.isEmpty { return (main, splitGuests(rest)) }
         }
         return (a, [])
     }
 
     static func splitGuests(_ s: String) -> [String] {
         var parts = [s]
-        for sep in [" & ", ", ", " x ", " X ", " and ", " + "] {
+        for sep in [" & ", ", ", " x ", " X ", " × ", " and ", " + ", "; ", ";", " / "] {
             parts = parts.flatMap { $0.components(separatedBy: sep) }
         }
         return parts.map { $0.trimmed }.filter { !$0.isEmpty }
@@ -149,13 +176,16 @@ enum TagPolisher {
         var new: String
     }
 
-    /// Виконавці, які зустрічаються самі по собі (без «&», «feat.» тощо).
+    /// Окремі виконавці без жодних роздільників (на них спирається «and»). Виконавці з «&», «,» тощо сюди НЕ потрапляють,
+    /// інакше «Ye & Travis Scott» сам себе «підтверджував» би як окремий виконавець.
     static func knownArtists(_ all: [TrackTags]) -> Set<String> {
         var s = Set<String>()
         for t in all {
             for name in [t.artist, t.albumArtist] where !name.isEmpty {
                 let n = normalizeChars(name)
-                if n.range(of: strongFeat, options: .regularExpression) == nil { s.insert(n.normalizedKey) }
+                let hasSep = n.range(of: strongFeat, options: .regularExpression) != nil
+                    || weakSeparators.contains { n.contains($0) } || n.contains(" and ")
+                if !hasSep { s.insert(n.normalizedKey) }
             }
         }
         s.subtract(variousArtists)

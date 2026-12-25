@@ -36,6 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             AppState.shared.start()
             WindowGuard.shared.start()
+            // Бічна кнопка миші «Назад»/«Вперед».
+            NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { e in
+                if e.buttonNumber == 3 { AppState.shared.goBack(); return nil }
+                if e.buttonNumber == 4 { AppState.shared.goForward(); return nil }
+                return e
+            }
             if UserDefaults.standard.bool(forKey: Pref.showMenuBarIcon) {
                 self.statusItem = StatusItemController(state: AppState.shared)
             }
@@ -94,6 +100,13 @@ struct PodDropCommands: Commands {
                 .keyboardShortcut("0", modifiers: [.command, .option])
         }
         CommandMenu("Перейти") {
+            Button("Назад") { state.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!state.canGoBack)
+            Button("Вперед") { state.goForward() }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!state.canGoForward)
+            Divider()
             ForEach(Array(AppSection.shortcuts.enumerated()), id: \.offset) { i, s in
                 Button(s.title) { state.section = s }
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)

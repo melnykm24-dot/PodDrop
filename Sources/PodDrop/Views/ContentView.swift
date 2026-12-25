@@ -176,12 +176,11 @@ struct ContentView: View {
                 }
             }
         }
-        if !state.polishSuggestions.isEmpty && state.section != .add && state.section != .history {
+        if state.autoPolished > 0 && state.section != .add && state.section != .history {
             Banner(icon: "wand.and.stars", tint: .accentColor,
-                   text: "Автоперевірка знайшла, що виправити в тегах \(state.polishSuggestions.count) трек(ів): фіти у виконавцях, різне написання, зайві знаки.") {
-                Button("Подивитись") { showPolish = true }
-                Button("Виправити") { state.applySuggestions() }.buttonStyle(.borderedProminent)
-                Button { state.polishSuggestions = [:] } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                   text: "Автоперевірка виправила теги в \(state.autoPolished) трек(ах): гості перенесені в назви, написання вирівняне.") {
+                Button("Скасувати") { state.undo(); state.autoPolished = 0 }
+                Button { state.autoPolished = 0 } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
             }
         }
     }
@@ -189,6 +188,14 @@ struct ContentView: View {
     // MARK: - Панель інструментів
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button { state.goBack() } label: { Label("Назад", systemImage: "chevron.left") }
+                .help("Назад (⌘[)")
+                .disabled(!state.canGoBack)
+            Button { state.goForward() } label: { Label("Вперед", systemImage: "chevron.right") }
+                .help("Вперед (⌘])")
+                .disabled(!state.canGoForward)
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { state.undo() } label: { Label("Скасувати", systemImage: "arrow.uturn.backward") }
                 .help(state.lastUndoLabel.map { "Скасувати: \($0)" } ?? "Скасувати останню зміну")
@@ -249,7 +256,15 @@ struct Banner<Actions: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundStyle(tint)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            // Без fixedSize: інакше при вимірюванні вузької ширини текст ставав «стовпчиком» на тисячі точок,
+            // вікно не вміщало вміст, і SwiftUI зсував обидва списки вгору під панель (баг 1.3 після підключення iPod).
+            if CommandLine.arguments.contains("--old-banner") {
+                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(text).font(.callout).lineLimit(2).truncationMode(.tail)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                    .help(text)
+            }
             Spacer()
             actions()
         }
