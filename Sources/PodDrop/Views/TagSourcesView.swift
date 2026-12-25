@@ -5,6 +5,8 @@ struct TagSourcesView: View {
     let targets: [TagTarget]
     /// Нові теги для кожного треку і обкладинка (якщо знайшлась).
     let onApply: ([String: TrackTags], Data?) -> Void
+    /// Зараз стоїть картинка, яку користувач закинув сам: обкладинку видання за замовчуванням не беремо.
+    var keepOwnCover = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var artist = ""
@@ -73,6 +75,10 @@ struct TagSourcesView: View {
                                 Text(c.artist)
                                 Text([c.year, c.genre].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary)
                                 Toggle("Взяти обкладинку з цього видання", isOn: $applyCover).toggleStyle(.checkbox).font(.caption)
+                                    .onAppear { if keepOwnCover { applyCover = false } }
+                                if keepOwnCover && !applyCover {
+                                    Text("Лишається твоя картинка з папки.").font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         if loadingTracks { ProgressView("Завантажую треки…") }

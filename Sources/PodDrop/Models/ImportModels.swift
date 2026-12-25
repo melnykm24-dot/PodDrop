@@ -33,6 +33,8 @@ struct ImportItem: Identifiable {
     var fileTags: TrackTags?
     /// Для якої пісні (виконавець|назва) програма сама знайшла текст; nil — текст з файлу чи вписаний вручну.
     var lyricsAutoKey: String?
+    /// Обкладинка — картинка, яку користувач сам закинув чи вибрав; автоматичний пошук її не міняє.
+    var ownCover = false
     var progress: Double = 0
 
     var qualityWarning: String? { kind == .music ? info?.qualityWarning : nil }
@@ -64,6 +66,8 @@ struct ImportGroup: Identifiable {
     var newName: String = ""
     /// Розібрана назва папки (виконавець, альбом, рік, вініл/CD/Deluxe).
     var folderInfo: TagCleaner.FolderInfo?
+    /// Картинка, закинута разом із файлами (cover.jpg, folder.png…), — обкладинка за замовчуванням.
+    var droppedCover: Data?
 
     var title: String {
         switch origin {

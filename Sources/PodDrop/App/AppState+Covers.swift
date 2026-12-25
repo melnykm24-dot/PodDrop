@@ -27,6 +27,7 @@ extension AppState {
             let sameAlbum = key != nil && !item.tags.album.isEmpty && Self.albumKey(item.tags) == key
             if allInGroup || item.id == iid || sameAlbum {
                 groups[gi].items[ii].cover = jpeg
+                groups[gi].items[ii].ownCover = true
             }
         }
     }
@@ -40,7 +41,10 @@ extension AppState {
                 let lyrics = groups[gi].items[ii].tags.lyrics
                 groups[gi].items[ii].tags = t
                 if !lyrics.isEmpty { groups[gi].items[ii].tags.lyrics = lyrics }
-                if let cover { groups[gi].items[ii].cover = cover }
+                if let cover {
+                    groups[gi].items[ii].cover = cover
+                    groups[gi].items[ii].ownCover = false   // користувач сам вибрав обкладинку видання
+                }
                 groups[gi].items[ii].recognizedBy = "вручну з джерела"
                 groups[gi].items[ii].recognitionNote = nil
             }

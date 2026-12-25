@@ -81,7 +81,8 @@ struct ImportView: View {
             }
         }
         .sheet(isPresented: Binding(get: { !sourcesFor.isEmpty }, set: { if !$0 { sourcesFor = [] } })) {
-            TagSourcesView(targets: sourcesFor) { result, cover in state.applyTagSourceToImport(result, cover: cover) }
+            TagSourcesView(targets: sourcesFor, onApply: { result, cover in state.applyTagSourceToImport(result, cover: cover) },
+                           keepOwnCover: state.groups.contains { g in g.items.contains { it in it.ownCover && sourcesFor.contains { $0.id == it.id.uuidString } } })
         }
         .sheet(item: $editing) { target in
             if let gi = state.groups.firstIndex(where: { $0.id == target.group }),

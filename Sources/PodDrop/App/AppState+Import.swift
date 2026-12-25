@@ -8,18 +8,27 @@ extension AppState {
     func importURLs(_ urls: [URL], autoProcess: Bool = false) {
         var newGroups: [ImportGroup] = []
         var loose: [ImportItem] = []
+        var looseImages: [URL] = []
         for url in urls {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
             if isDir.boolValue {
                 let files = Self.mediaFiles(in: url)
                 guard !files.isEmpty else { continue }
-                newGroups.append(ImportGroup(origin: .folder(url.lastPathComponent), items: files.map { ImportItem(url: $0) }))
+                var g = ImportGroup(origin: .folder(url.lastPathComponent), items: files.map { ImportItem(url: $0) })
+                g.droppedCover = Self.bestCoverImage(Self.imageFiles(in: url))
+                newGroups.append(g)
             } else if AudioInspector.isMedia(url) {
                 loose.append(ImportItem(url: url))
+            } else if Self.isImage(url) {
+                looseImages.append(url)
             }
         }
-        if !loose.isEmpty { newGroups.append(ImportGroup(origin: .loose, items: loose)) }
+        if !loose.isEmpty {
+            var g = ImportGroup(origin: .loose, items: loose)
+            g.droppedCover = Self.bestCoverImage(looseImages)
+            newGroups.append(g)
+        }
         guard !newGroups.isEmpty else {
             alert = "Тут немає музики чи відео, які програма знає."
             return
@@ -89,6 +98,11 @@ extension AppState {
                 item.filledKind = item.kind
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
+                if let own = groups[gi].droppedCover {
+                    // Картинка, закинута разом із файлами, — в пріоритеті (її можна замінити вручну чи з джерела).
+                    item.cover = own
+                    item.ownCover = true
+                }
                 if item.kind == .music, let fi = groups[gi].folderInfo {
                     // Назва папки — головний орієнтир для того, чого немає в тегах файлу.
                     if item.tags.album.trimmed.isEmpty, !fi.album.isEmpty { item.tags.album = fi.album }
@@ -285,7 +299,7 @@ extension AppState {
                 let albumKey = (item.tags.albumArtist + "|" + item.tags.album).normalizedKey
                 let existingSize = item.cover.flatMap { ImageUtil.pixelSize($0) }
                 let tooSmall = existingSize.map { Int(min($0.width, $0.height)) < minSide } ?? true
-                if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall {
+                if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall, !item.ownCover {
                     if let cached = coverCache[albumKey] {
                         item.cover = cached
                     } else if let u = item.catalogCoverURL, let d = try? await HTTP.shared.data(u), ImageUtil.pixelSize(d) != nil {
@@ -832,5 +846,29 @@ extension AppState {
             item.lyricsAutoKey = nil
         }
         groups[gi].items[ii] = item
+    }
+}
+
+// MARK: - Картинка, закинута разом із піснями
+
+extension AppState {
+    static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "tif", "tiff", "bmp", "gif"]
+    static func isImage(_ u: URL) -> Bool { imageExtensions.contains(u.pathExtension.lowercased()) }
+
+    static func imageFiles(in folder: URL) -> [URL] {
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else { return [] }
+        var out: [URL] = []
+        for case let u as URL in e where isImage(u) { out.append(u) }
+        return out
+    }
+
+    /// Найкраща обкладинка серед картинок: названа cover / front / folder, інакше найбільша.
+    static func bestCoverImage(_ urls: [URL]) -> Data? {
+        guard !urls.isEmpty else { return nil }
+        func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+        let named = urls.filter { $0.deletingPathExtension().lastPathComponent.range(of: #"(?i)^(cover|front|folder|albumart|обкладинка|обложка)"#, options: .regularExpression) != nil }
+        let pick = (named.isEmpty ? urls : named).max { size($0) < size($1) }
+        guard let u = pick, let d = try? Data(contentsOf: u), ImageUtil.pixelSize(d) != nil else { return nil }
+        return ImageUtil.normalizedCover(d, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)) ?? d
     }
 }
