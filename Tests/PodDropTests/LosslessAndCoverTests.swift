@@ -86,12 +86,13 @@ final class LosslessAndCoverTests: XCTestCase {
             pos += 4 + len
         }
         var pic = Data()
-        func u32(_ v: Int) { pic.append(contentsOf: [UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]) }
+        func u32(_ v: Int) { pic.append(contentsOf: [UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]) }
         let mime = Data("image/jpeg".utf8)
         u32(3); u32(mime.count); pic.append(mime); u32(0)
         u32(600); u32(600); u32(24); u32(0)
         u32(jpeg.count); pic.append(jpeg)
-        var block = Data([0x80 | 6, UInt8(pic.count >> 16 & 0xFF), UInt8(pic.count >> 8 & 0xFF), UInt8(pic.count & 0xFF)])
+        let n = pic.count
+        var block = Data([UInt8(0x86), UInt8((n >> 16) & 0xFF), UInt8((n >> 8) & 0xFF), UInt8(n & 0xFF)])
         block.append(pic)
         d.insert(contentsOf: block, at: pos)
         try d.write(to: url)
