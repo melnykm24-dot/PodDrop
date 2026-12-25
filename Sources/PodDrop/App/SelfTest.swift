@@ -10,6 +10,7 @@ import CoreVideo
 @MainActor
 enum SelfTest {
     static var failures: [String] = []
+    static var isRunning = false
 
     static func runIfRequested() {
         let args = CommandLine.arguments
@@ -120,6 +121,8 @@ enum SelfTest {
 
     static func run(in root: URL) async -> Bool {
         failures = []
+        isRunning = true
+        defer { isRunning = false }
         let fm = FileManager.default
         try? fm.removeItem(at: root)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)

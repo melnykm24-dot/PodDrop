@@ -144,6 +144,8 @@ final class AppState: ObservableObject {
     }
 
     func notify(_ title: String, _ body: String) {
+        // Сповіщення можливі лише з програми (.app); у тестах і самоперевірці з терміналу — мовчки пропускаємо.
+        guard Bundle.main.bundleURL.pathExtension == "app", !SelfTest.isRunning else { return }
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
