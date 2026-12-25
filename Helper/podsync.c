@@ -156,6 +156,7 @@ static void track_json(GString *s, Itdb_Track *t) {
     kv_str(s, "genre", t->genre, TRUE);
     kv_str(s, "composer", t->composer, TRUE);
     kv_str(s, "comment", t->comment, TRUE);
+    kv_str(s, "description", t->description, TRUE);
     kv_str(s, "filetype", t->filetype, TRUE);
     kv_str(s, "path", t->ipod_path, TRUE);
     kv_str(s, "media", media_name(t->mediatype), TRUE);
@@ -369,6 +370,7 @@ static void apply_fields(Itdb_Track *t, GKeyFile *kf, const char *g) {
     set_str(&t->genre, kf, g, "genre");
     set_str(&t->composer, kf, g, "composer");
     set_str(&t->comment, kf, g, "comment");
+    set_str(&t->description, kf, g, "description");
     set_str(&t->grouping, kf, g, "grouping");
     set_str(&t->sort_artist, kf, g, "sortArtist");
     set_str(&t->sort_albumartist, kf, g, "sortAlbumArtist");

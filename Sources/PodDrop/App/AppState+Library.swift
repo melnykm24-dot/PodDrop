@@ -87,6 +87,7 @@ extension AppState {
         tags.tvShow = t.tvShow ?? ""
         tags.season = t.season ?? 0
         tags.episode = t.episode ?? 0
+        tags.summary = t.description ?? ""
         var item = LibItem(id: t.dbid, dbid: t.dbid, tags: tags, kind: MediaKind(podMedia: t.media))
         item.lengthMs = t.lengthMs
         item.size = t.size
@@ -478,7 +479,7 @@ extension AppState {
     func coverFields(_ item: LibItem) -> [(String, String)] {
         if item.removeCover && item.newCoverFile == nil { return [("artworkRemove", "1")] }
         guard let f = item.newCoverFile, let d = try? Data(contentsOf: URL(fileURLWithPath: f)),
-              let raw = PodSync.rawRGB(from: d) else { return [] }
+              let raw = PodSync.rawRGB(from: d, fit: item.kind.isVideo) else { return [] }
         return [("artworkRGB", raw.path), ("artworkWidth", String(raw.width)), ("artworkHeight", String(raw.height))]
     }
 

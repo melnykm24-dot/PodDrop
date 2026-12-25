@@ -82,11 +82,13 @@ struct TrackTags: Codable, Hashable {
     var tvShow: String = ""
     var season: Int = 0
     var episode: Int = 0
+    // Опис фільму чи серії (на iPod — у «Інформації» відео)
+    var summary: String = ""
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case title, artist, album, albumArtist, trackNumber, trackCount, discNumber, discCount, year, genre, lyrics, compilation, gapless, tvShow, season, episode
+        case title, artist, album, albumArtist, trackNumber, trackCount, discNumber, discCount, year, genre, lyrics, compilation, gapless, tvShow, season, episode, summary
     }
 
     /// Старі бази (до 1.3) не мають нових полів — читаємо м'яко.
@@ -108,6 +110,7 @@ struct TrackTags: Codable, Hashable {
         tvShow = try c.decodeIfPresent(String.self, forKey: .tvShow) ?? ""
         season = try c.decodeIfPresent(Int.self, forKey: .season) ?? 0
         episode = try c.decodeIfPresent(Int.self, forKey: .episode) ?? 0
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
     }
 }
 

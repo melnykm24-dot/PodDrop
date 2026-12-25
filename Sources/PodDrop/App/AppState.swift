@@ -50,7 +50,7 @@ final class AppState: ObservableObject {
         didSet {
             guard oldValue != section else { return }
             if !navigating { navBack.append(NavLocation(section: oldValue, album: openedAlbum, artist: openedArtist)); navForward = [] }
-            if !navigating { navigatingReset = true; openedAlbum = nil; navigatingReset = false }
+            if !navigating { navigatingReset = true; openedAlbum = nil; openedArtist = nil; navigatingReset = false }
         }
     }
     /// Відкритий альбом (у «Альбомах» чи «Виконавцях»), щоб працювала стрілка «Назад».
@@ -60,7 +60,12 @@ final class AppState: ObservableObject {
             navBack.append(NavLocation(section: section, album: oldValue, artist: openedArtist)); navForward = []
         }
     }
-    @Published var openedArtist: String?
+    @Published var openedArtist: String? {
+        didSet {
+            guard oldValue != openedArtist, !navigating, !navigatingReset else { return }
+            navBack.append(NavLocation(section: section, album: openedAlbum, artist: oldValue)); navForward = []
+        }
+    }
     @Published var navBack: [NavLocation] = []
     @Published var navForward: [NavLocation] = []
     private var navigating = false

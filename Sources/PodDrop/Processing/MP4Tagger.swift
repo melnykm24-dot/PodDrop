@@ -135,6 +135,8 @@ enum MP4Tagger {
             v.appendU16(0); v.appendU16(UInt16(clamping: tags.discNumber)); v.appendU16(UInt16(clamping: tags.discCount))
             items.append(item("disk", dataType: 0, v))
         }
+        if kind.isVideo, let d = text("desc", String(tags.summary.prefix(255))) { items.append(d) }
+        if kind.isVideo, tags.summary.count > 255, let d = text("ldes", tags.summary) { items.append(d) }
         items.append(flag("cpil", tags.compilation ? 1 : 0))
         items.append(flag("pgap", tags.gapless ? 1 : 0))
         switch kind {

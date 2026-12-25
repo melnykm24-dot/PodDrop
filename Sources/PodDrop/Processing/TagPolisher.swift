@@ -165,7 +165,7 @@ enum TagPolisher {
         // («Kanye West & Ty Dolla $ign», «Ty Dolla $ign & Kanye West» на альбомі Kanye West → Kanye West + гість).
         var split = splitArtist(r.artist, known: knownSet, albumArtist: r.albumArtist)
         if !r.albumArtist.isEmpty, !variousArtists.contains(r.albumArtist.normalizedKey),
-           r.artist.normalizedKey != r.albumArtist.normalizedKey, !looksLikeBand(r.artist) {
+           r.artist.normalizedKey != r.albumArtist.normalizedKey, !bandNames.contains(r.artist.normalizedKey) {
             let parts = allParts(r.artist)
             if parts.count > 1, let k = parts.firstIndex(where: { Catalogs.artistMatches($0, r.albumArtist) }) {
                 var guests = parts; guests.remove(at: k)

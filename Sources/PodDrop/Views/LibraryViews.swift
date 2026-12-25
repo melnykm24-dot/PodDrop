@@ -322,25 +322,66 @@ struct ArtistsView: View {
     }
 
     var body: some View {
-        HSplitView {
-            List(artists, id: \.self, selection: Binding(get: { state.openedArtist }, set: { v in
-                if v != state.openedArtist { state.openedAlbum = nil; state.openedArtist = v }
-            })) { a in
-                Text(a).lineLimit(1)
-            }
-            .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
-            if let a = state.openedArtist {
-                AlbumsView(artist: a)
-            } else {
-                VStack {
+        // Як на iPod: список виконавців → виконавець (альбоми й пісні) → альбом. «Назад» повертає крок за кроком.
+        if let a = state.openedArtist {
+            ArtistDetail(artist: a)
+        } else {
+            List(artists, id: \.self) { a in
+                HStack(spacing: 10) {
+                    Image(systemName: "music.mic").foregroundStyle(.secondary).frame(width: 20)
+                    Text(a).lineLimit(1)
                     Spacer()
-                    Text(artists.isEmpty ? "Виконавців немає" : "Вибери виконавця").foregroundStyle(.secondary)
-                    Spacer()
+                    let n = state.copy.items(of: .music).filter { $0.albumArtistOrArtist.normalizedKey == a.normalizedKey || $0.tags.artist.normalizedKey == a.normalizedKey }.count
+                    Text("\(n)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+                .onTapGesture { state.openedAlbum = nil; state.openedArtist = a }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .overlay {
+                if artists.isEmpty { Text("Виконавців немає").foregroundStyle(.secondary) }
             }
         }
-        .onAppear { if state.openedArtist == nil { state.openedArtist = artists.first } }
+    }
+}
+
+/// Сторінка виконавця: його альбоми, а нижче всі його пісні.
+struct ArtistDetail: View {
+    @EnvironmentObject var state: AppState
+    let artist: String
+
+    var songs: [LibItem] {
+        state.copy.items(of: .music).filter { $0.albumArtistOrArtist.normalizedKey == artist.normalizedKey || $0.tags.artist.normalizedKey == artist.normalizedKey }
+    }
+
+    var body: some View {
+        if state.openedAlbum != nil {
+            AlbumsView(artist: artist)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { state.goBack() } label: { Label("Виконавці", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                    .buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .padding(.horizontal, 20).padding(.top, 12)
+                Text(artist).font(.largeTitle.bold()).lineLimit(1).padding(.horizontal, 20).padding(.top, 4)
+                let albums = state.copy.albums.filter { !$0.isCompilation && $0.artist.normalizedKey == artist.normalizedKey }
+                if !albums.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 18) {
+                            ForEach(albums) { a in
+                                AlbumCell(album: a).onTapGesture { state.openedAlbum = a.id }
+                            }
+                        }
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                    }
+                    .frame(height: 230)
+                }
+                Divider()
+                ItemsTable(items: songs, kind: .music)
+            }
+        }
     }
 }
 
@@ -428,7 +469,7 @@ struct PlaylistView: View {
 // MARK: - Інформація і теги (один або кілька)
 
 enum TagField: String, CaseIterable, Identifiable {
-    case title, artist, album, albumArtist, genre, year, track, trackCount, disc, discCount, tvShow, season, episode
+    case title, artist, album, albumArtist, genre, year, track, trackCount, disc, discCount, tvShow, season, episode, summary
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -445,6 +486,7 @@ enum TagField: String, CaseIterable, Identifiable {
         case .tvShow: return "Серіал"
         case .season: return "Сезон"
         case .episode: return "Серія"
+        case .summary: return "Опис"
         }
     }
     func get(_ t: TrackTags) -> String {
@@ -462,6 +504,7 @@ enum TagField: String, CaseIterable, Identifiable {
         case .tvShow: return t.tvShow
         case .season: return t.season > 0 ? String(t.season) : ""
         case .episode: return t.episode > 0 ? String(t.episode) : ""
+        case .summary: return t.summary
         }
     }
     func set(_ t: inout TrackTags, _ v: String) {
@@ -480,6 +523,7 @@ enum TagField: String, CaseIterable, Identifiable {
         case .tvShow: t.tvShow = v
         case .season: t.season = n
         case .episode: t.episode = n
+        case .summary: t.summary = v
         }
     }
 }
@@ -498,22 +542,32 @@ struct InfoSheet: View {
     let mixed = "‹різні›"
     var items: [LibItem] { ids.compactMap { state.copy.item($0) } }
     var isTV: Bool { kind == .tvShow }
+    var isMovie: Bool { kind == .video }
+    var isVideo: Bool { kind.isVideo }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 18) {
                 VStack(spacing: 8) {
-                    CoverView(path: items.first?.coverFile, data: newCover, size: 150, corner: 8)
+                    Group {
+                        if isVideo && kind != .musicVideo {
+                            // Постер фільму чи серіалу — вертикальний, 2:3, як в iTunes.
+                            CoverView(path: items.first?.coverFile, data: newCover, size: 180, corner: 6)
+                                .frame(width: 120, height: 180).clipped()
+                        } else {
+                            CoverView(path: items.first?.coverFile, data: newCover, size: 150, corner: 8)
+                        }
+                    }
                         .onTapGesture { if let d = AppState.pickImage() { newCover = d } }
                         .onDrop(of: ImageDrop.types, isTargeted: nil) { providers in
                             ImageDrop.load(providers) { newCover = $0 }
                             return true
                         }
                         .help("Клацни або перетягни картинку, щоб змінити обкладинку")
-                    Button("Змінити обкладинку…") { if let d = AppState.pickImage() { newCover = d } }.buttonStyle(.link)
+                    Button(isVideo && kind != .musicVideo ? "Змінити постер…" : "Змінити обкладинку…") { if let d = AppState.pickImage() { newCover = d } }.buttonStyle(.link)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(items.count == 1 ? items[0].displayTitle : "\(items.count) пісень разом").font(.title2.bold()).lineLimit(1)
+                    Text(items.count == 1 ? items[0].displayTitle : (isVideo ? "\(items.count) відео разом" : "\(items.count) пісень разом")).font(.title2.bold()).lineLimit(1)
                     if items.count > 1 {
                         Text("Те, що змінюєш, запишеться в кожну вибрану пісню. Поля «різні» лишаються як є.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -524,38 +578,33 @@ struct InfoSheet: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                        if items.count == 1 { row(.title) }
-                        row(.artist)
-                        if isTV { row(.tvShow) } else { row(.album); row(.albumArtist) }
-                        row(.genre)
-                        GridRow {
-                            Text(isTV ? "Сезон / серія" : "Трек / диск").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                            HStack {
-                                if isTV { field(.season, width: 60); field(.episode, width: 60) }
-                                else {
-                                    if items.count == 1 { field(.track, width: 50); Text("з").foregroundStyle(.secondary) } else { Text("треків").foregroundStyle(.secondary) }
-                                    field(.trackCount, width: 50)
-                                    Text("   диск").foregroundStyle(.secondary); field(.disc, width: 40); Text("з").foregroundStyle(.secondary); field(.discCount, width: 40)
-                                }
-                            }
+                        if isTV {
+                            row(.tvShow)
+                            if items.count == 1 { row(.title, label: "Назва серії") }
+                        } else if items.count == 1 { row(.title) }
+                        if isMovie { row(.artist, label: "Режисер") }
+                        else if !isTV {
+                            row(.artist)
+                            if kind != .musicVideo { row(.album); row(.albumArtist) }
                         }
+                        row(.genre)
+                        if !isVideo || isTV || kind == .musicVideo { trackRow }
                         GridRow {
                             Text("Рік").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                             field(.year, width: 70)
                         }
-                        GridRow {
-                            Text("Тип").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                            Picker("", selection: $kind) {
-                                ForEach(MediaKind.allCases.filter { $0.isVideo == (items.first?.kind.isVideo ?? false) }) { Text($0.title).tag($0) }
-                            }
-                            .labelsHidden().frame(width: 180)
-                        }
-                        if kind == .music {
-                            GridRow {
-                                Text("").gridColumnAlignment(.trailing)
-                                Toggle("Збірка різних виконавців", isOn: Binding(get: { compilation ?? false }, set: { compilation = $0 }))
+                        if isVideo {
+                            GridRow(alignment: .top) {
+                                Text("Опис").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                                TextField(original[.summary] == mixed ? "різні" : "", text: Binding(get: { values[.summary] == mixed ? "" : values[.summary] ?? "" }, set: { new in
+                                    let shown = values[.summary] == mixed ? "" : values[.summary] ?? ""
+                                    if new != shown { values[.summary] = new }
+                                }), axis: .vertical)
+                                .lineLimit(3...6)
+                                .textFieldStyle(.roundedBorder)
                             }
                         }
+                        typeRows
                     }
                 }
             }
@@ -572,9 +621,39 @@ struct InfoSheet: View {
         .onAppear(perform: load)
     }
 
-    func row(_ f: TagField) -> some View {
+    @ViewBuilder var trackRow: some View {
         GridRow {
-            Text(f.label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Text(isTV ? "Сезон / серія" : "Трек / диск").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            HStack {
+                if isTV { field(.season, width: 60); field(.episode, width: 60) }
+                else {
+                    if items.count == 1 { field(.track, width: 50); Text("з").foregroundStyle(.secondary) } else { Text("треків").foregroundStyle(.secondary) }
+                    field(.trackCount, width: 50)
+                    Text("   диск").foregroundStyle(.secondary); field(.disc, width: 40); Text("з").foregroundStyle(.secondary); field(.discCount, width: 40)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var typeRows: some View {
+        GridRow {
+            Text("Тип").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Picker("", selection: $kind) {
+                ForEach(MediaKind.allCases.filter { $0.isVideo == (items.first?.kind.isVideo ?? false) }) { Text($0.title).tag($0) }
+            }
+            .labelsHidden().frame(width: 180)
+        }
+        if kind == .music {
+            GridRow {
+                Text("").gridColumnAlignment(.trailing)
+                Toggle("Збірка різних виконавців", isOn: Binding(get: { compilation ?? false }, set: { compilation = $0 }))
+            }
+        }
+    }
+
+    func row(_ f: TagField, label: String? = nil) -> some View {
+        GridRow {
+            Text(label ?? f.label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
             field(f, width: nil)
         }
     }

@@ -41,6 +41,7 @@ enum PodSync {
         var genre: String
         var composer: String
         var comment: String
+        var description: String?
         var filetype: String
         var path: String
         var media: String
@@ -218,6 +219,7 @@ enum PodSync {
             ("remember", kind.remembersPosition ? "1" : "0"),
             ("gapless", t.gapless && kind == .music ? "1" : "0")
         ]
+        if kind.isVideo { f.append(("description", t.summary)) }
         if kind == .tvShow {
             f += [("tvShow", t.tvShow), ("season", String(t.season)), ("episode", String(t.episode)),
                   ("tvEpisode", t.season > 0 && t.episode > 0 ? String(format: "S%02dE%02d", t.season, t.episode) : "")]
@@ -284,7 +286,7 @@ enum PodSync {
     // MARK: - Обкладинки
 
     /// Сирі пікселі RGB (квадрат side×side) для помічника: так не потрібні модулі JPEG/PNG усередині libgpod.
-    static func rawRGB(from imageData: Data, side: Int = 480) -> (path: String, width: Int, height: Int)? {
+    static func rawRGB(from imageData: Data, side: Int = 480, fit: Bool = false) -> (path: String, width: Int, height: Int)? {
         guard let src = CGImageSourceCreateWithData(imageData as CFData, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let w = side, h = side
@@ -295,9 +297,9 @@ enum PodSync {
         ctx.interpolationQuality = .high
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        // Вписуємо з обрізанням до квадрата (як iTunes).
+        // Музика: з обрізанням до квадрата (як iTunes). Постер відео (2:3): вписуємо цілим, по боках чорне.
         let iw = CGFloat(img.width), ih = CGFloat(img.height)
-        let scale = max(CGFloat(w) / iw, CGFloat(h) / ih)
+        let scale = fit ? min(CGFloat(w) / iw, CGFloat(h) / ih) : max(CGFloat(w) / iw, CGFloat(h) / ih)
         let dw = iw * scale, dh = ih * scale
         ctx.draw(img, in: CGRect(x: (CGFloat(w) - dw) / 2, y: (CGFloat(h) - dh) / 2, width: dw, height: dh))
         var rgb = [UInt8](repeating: 0, count: w * h * 3)
