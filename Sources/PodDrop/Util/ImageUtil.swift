@@ -28,9 +28,15 @@ enum ImageUtil {
         return out as Data
     }
 
+    private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 600; return c }()
+
+    /// Картинка з диска з кешем у пам'яті (сітка альбомів і таблиці з тисячами рядків).
     static func image(fromFile path: String?) -> NSImage? {
         guard let path else { return nil }
-        return NSImage(contentsOfFile: path)
+        if let img = cache.object(forKey: path as NSString) { return img }
+        guard let img = NSImage(contentsOfFile: path) else { return nil }
+        cache.setObject(img, forKey: path as NSString)
+        return img
     }
 
     static func saveCover(_ data: Data, name: String) -> String? {

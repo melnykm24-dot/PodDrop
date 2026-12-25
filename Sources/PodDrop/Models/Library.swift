@@ -72,6 +72,7 @@ struct LibAlbum: Identifiable, Hashable {
     var isCompilation: Bool
     var coverFile: String?
     var itemIDs: [String]
+    var hasPending = false
 }
 
 /// Повна копія iPod на Маку. Видно й без iPod; зміни застосовуються кнопкою «Синхронізувати».
@@ -94,6 +95,8 @@ struct IPodCopy: Codable {
 
     func items(of kind: MediaKind) -> [LibItem] { visible.filter { $0.kind == kind } }
     func item(_ id: String) -> LibItem? { items.first { $0.id == id } }
+    /// Швидкий пошук для великих бібліотек (тисячі треків).
+    var byID: [String: LibItem] { Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
     func index(_ id: String) -> Int? { items.firstIndex { $0.id == id } }
 
     /// Альбоми з музики, як у меню iPod.
@@ -108,7 +111,7 @@ struct IPodCopy: Codable {
                             artist: comp ? "Різні виконавці" : first.albumArtistOrArtist,
                             year: first.tags.year, isCompilation: comp,
                             coverFile: sorted.compactMap { $0.newCoverFile ?? $0.coverFile }.first,
-                            itemIDs: sorted.map(\.id))
+                            itemIDs: sorted.map(\.id), hasPending: sorted.contains(where: \.isPending))
         }.sorted { ($0.artist.lowercased(), $0.year, $0.title.lowercased()) < ($1.artist.lowercased(), $1.year, $1.title.lowercased()) }
     }
 

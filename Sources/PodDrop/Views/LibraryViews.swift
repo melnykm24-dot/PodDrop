@@ -129,7 +129,8 @@ struct ItemsTable: View {
     }
 
     @ViewBuilder func menu(_ ids: [String]) -> some View {
-        let picked = ids.compactMap { state.copy.item($0) }
+        let map = state.copy.byID
+        let picked = ids.compactMap { map[$0] }
         Button("Інформація і теги…") { infoFor = ids }
         if picked.contains(where: { $0.kind == .music }) {
             Button("Знайти теги в інтернеті…") {
@@ -215,14 +216,13 @@ struct AlbumCell: View {
     @State private var targeted = false
     @State private var sources: [TagTarget] = []
 
-    var pending: Bool { album.itemIDs.contains { state.copy.item($0)?.isPending == true } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             CoverView(path: album.coverFile, size: 160, corner: 8)
                 .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
                 .overlay(alignment: .topTrailing) {
-                    if pending { Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.white, .orange).padding(6) }
+                    if album.hasPending { Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.white, .orange).padding(6) }
                 }
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: targeted ? 3 : 0))
                 .onDrop(of: ImageDrop.types, isTargeted: $targeted) { providers in
@@ -282,7 +282,8 @@ struct AlbumDetail: View {
             }
             .padding(20)
             Divider()
-            ItemsTable(items: album.itemIDs.compactMap { state.copy.item($0) }, kind: .music, keepOrder: true)
+            let map = state.copy.byID
+            ItemsTable(items: album.itemIDs.compactMap { map[$0] }, kind: .music, keepOrder: true)
         }
     }
 }
@@ -334,6 +335,7 @@ struct PlaylistView: View {
 
     var body: some View {
         if let p = playlist {
+            let map = state.copy.byID
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 14) {
                     ZStack {
@@ -348,7 +350,7 @@ struct PlaylistView: View {
                             .focused($nameFocused)
                             .onSubmit { state.renamePlaylist(id, to: name) }
                             .onChange(of: nameFocused) { f in if !f { state.renamePlaylist(id, to: name) } }
-                        let total = p.items.compactMap { state.copy.item($0) }.reduce(0) { $0 + $1.duration }
+                        let total = p.items.compactMap { map[$0] }.reduce(0) { $0 + $1.duration }
                         Text("\(p.items.count) пісень · \(Fmt.duration(total))").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -358,7 +360,7 @@ struct PlaylistView: View {
                 Divider()
                 List(selection: $selection) {
                     ForEach(p.items, id: \.self) { iid in
-                        if let it = state.copy.item(iid) {
+                        if let it = map[iid] {
                             HStack(spacing: 10) {
                                 CoverView(path: it.coverFile, size: 32, corner: 4)
                                 VStack(alignment: .leading, spacing: 1) {
