@@ -1,0 +1,21 @@
+name: Діагностика звуку й обкладинок
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Нова версія конвертера
+        continue-on-error: true
+        run: swift test --filter 'SpectrumTests|LosslessAndCoverTests' 2>&1 | grep -E "Спектр|error:|passed|failed|Executed|skipped" | grep -v warning
+      - name: Стара версія конвертера (1.2)
+        continue-on-error: true
+        run: |
+          git worktree add /tmp/old main
+          cp Tests/PodDropTests/SpectrumTests.swift Tests/PodDropTests/LosslessAndCoverTests.swift /tmp/old/Tests/PodDropTests/
+          cd /tmp/old && swift test --filter 'SpectrumTests|LosslessAndCoverTests' 2>&1 | grep -E "Спектр|error:|passed|failed|Executed|skipped" | grep -v warning
