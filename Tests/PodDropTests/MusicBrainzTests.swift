@@ -45,7 +45,7 @@ final class MusicBrainzTests: XCTestCase {
     }
 
     func testVariantSearchFromDirtyName() async throws {
-        // Як у Paul: «Smooth Criminal THIS IS IT» — пошук має дійти до «Smooth Criminal».
+        // Як у Ð²Ð»Ð°ÑÐ½Ð¸Ðº: «Smooth Criminal THIS IS IT» — пошук має дійти до «Smooth Criminal».
         var result: TrackTags?
         for v in TagCleaner.searchVariants("Smooth Criminal THIS IS IT") {
             let recs = try await mb { try await MusicBrainz.searchRecording(title: v, artist: "Michael Jackson") }

@@ -151,7 +151,7 @@ enum AudioConverter {
         }
     }
 
-    /// Копія як є (для стиснутих файлів, які Paul усе одно вирішив залишити, і для ALAC, що вже в CD-якості).
+    /// Копія як є (для стиснутих файлів, які Ð²Ð»Ð°ÑÐ½Ð¸Ðº усе одно вирішив залишити, і для ALAC, що вже в CD-якості).
     static func copy(input: URL, output: URL) throws {
         try? FileManager.default.removeItem(at: output)
         try FileManager.default.copyItem(at: input, to: output)

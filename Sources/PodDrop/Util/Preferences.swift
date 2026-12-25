@@ -51,7 +51,7 @@ enum Pref {
     }
 
     static var d: UserDefaults { .standard }
-    /// Модель iPod для SysInfo, якщо iPod сам її не записав (типово — Classic 160 ГБ 2009, як у Paul).
+    /// Модель iPod для SysInfo, якщо iPod сам її не записав (типово — Classic 160 ГБ 2009, як у Ð²Ð»Ð°ÑÐ½Ð¸Ðº).
     static var iPodModelNumber: String { d.string(forKey: iPodModel) ?? "C293" }
     static var acoustID: String { d.string(forKey: acoustIDKey)?.trimmed ?? "" }
 }

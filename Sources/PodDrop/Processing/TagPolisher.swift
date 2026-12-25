@@ -45,7 +45,7 @@ enum TagPolisher {
 
     /// Завжди означають гостя: feat., ft., featuring.
     static let strongFeat = #"(?i)\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring)\s+"#
-    /// Роздільники гостей. Правило Paul: у виконавці лишається тільки головний, усі гості йдуть у назву «(feat. …)».
+    /// Роздільники гостей. Правило Ð²Ð»Ð°ÑÐ½Ð¸Ðº: у виконавці лишається тільки головний, усі гості йдуть у назву «(feat. …)».
     static let weakSeparators = [" & ", " x ", " X ", " × ", " with ", " With ", " vs. ", " vs ", " Vs. ", ", ", " + ", "; ", ";", " / "]
 
     /// Відомі гурти й дуети, у назві яких є «&», «,» чи «and» — їх не ділимо.
@@ -161,7 +161,7 @@ enum TagPolisher {
         if !r.albumArtist.isEmpty, !variousArtists.contains(r.albumArtist.normalizedKey) {
             knownSet.insert(splitArtist(r.albumArtist, known: [], albumArtist: "").main.normalizedKey)
         }
-        // Правило Paul: у виконавці — тільки виконавець альбому, якщо він серед учасників треку
+        // Правило Ð²Ð»Ð°ÑÐ½Ð¸Ðº: у виконавці — тільки виконавець альбому, якщо він серед учасників треку
         // («Kanye West & Ty Dolla $ign», «Ty Dolla $ign & Kanye West» на альбомі Kanye West → Kanye West + гість).
         var split = splitArtist(r.artist, known: knownSet, albumArtist: r.albumArtist)
         if !r.albumArtist.isEmpty, !variousArtists.contains(r.albumArtist.normalizedKey),

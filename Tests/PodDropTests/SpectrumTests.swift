@@ -4,7 +4,7 @@ import Accelerate
 @testable import PodDrop
 
 /// Перевіряє, що конвертація FLAC → ALAC зберігає весь спектр (20 Гц – 20 кГц) і стерео.
-/// Paul чув «глухий» звук: цей тест ловить зрізані частоти, змішування в моно і зміну гучності.
+/// Ð²Ð»Ð°ÑÐ½Ð¸Ðº чув «глухий» звук: цей тест ловить зрізані частоти, змішування в моно і зміну гучності.
 final class SpectrumTests: XCTestCase {
     /// Стерео-шум: лівий і правий канали різні (рожево-білий шум), щоб помітити злиття в моно.
     func makeNoise(_ url: URL, sampleRate: Double, bits: Int, seconds: Double, flac: Bool) throws {

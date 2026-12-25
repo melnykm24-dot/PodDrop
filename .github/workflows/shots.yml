@@ -49,7 +49,7 @@ jobs:
           shoot banner-old dark --show songs --demo-banner --old-banner
           shoot banner-new dark --show songs --demo-banner
           shoot banner-new-light light --show songs --demo-banner
-          # iPod підключають, коли програма вже працює (як у Paul): панель міняється на льоту.
+          # iPod підключають, коли програма вже працює (як у Ð²Ð»Ð°ÑÐ½Ð¸Ðº): панель міняється на льоту.
           hdiutil detach /Volumes/IPOD || true
           for v in fix old; do
             extra=""; [ $v = old ] && extra="--keep-fullsize"

@@ -139,7 +139,7 @@ enum TagSources {
             guard let id = i.collectionId, let name = i.collectionName else { return nil }
             let art = i.artworkUrl100
             let lower = name.lowercased()
-            var score = 30   // Apple Music — головне джерело (як просив Paul)
+            var score = 30   // Apple Music — головне джерело (як просив Ð²Ð»Ð°ÑÐ½Ð¸Ðº)
             if lower.contains("single") || lower.hasSuffix(" - ep") { score -= 20 }
             if lower.contains("deluxe") || lower.contains("remaster") || lower.contains("edition") { score -= 3 }
             if lower.contains("greatest") || lower.contains("best of") || lower.contains("hits") { score -= 10 }

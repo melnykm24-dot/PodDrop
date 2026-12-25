@@ -13,7 +13,7 @@ final class TagPolisherTests: XCTestCase {
     }
 
     func testAllGuestsGoToTitle() {
-        // Правило Paul: у виконавці тільки головний, гості — у назву.
+        // Правило Ð²Ð»Ð°ÑÐ½Ð¸Ðº: у виконавці тільки головний, гості — у назву.
         let r1 = TagPolisher.polish(t("Carnival", "Ye & Ty Dolla $ign", album: "Vultures 1", albumArtist: "Ye"), kind: .music)
         XCTAssertEqual(r1.artist, "Ye"); XCTAssertEqual(r1.title, "Carnival (feat. Ty Dolla $ign)")
         let r2 = TagPolisher.polish(t("S", "Ye, Travis Scott & Future"), kind: .music)
