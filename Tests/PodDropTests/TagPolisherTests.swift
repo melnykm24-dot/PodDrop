@@ -103,5 +103,39 @@ final class TagPolisherTests: XCTestCase {
         XCTAssertEqual(e?.season, 1)
         XCTAssertEqual(e?.episode, 3)
         XCTAssertNil(TagCleaner.parseEpisode("Just a movie 2019"))
+        XCTAssertNil(TagCleaner.parseEpisode("Кіборги 2017"))
+        func check(_ name: String, _ show: String, _ s: Int, _ e: Int, _ title: String, line: UInt = #line) {
+            let r = TagCleaner.parseEpisode(name)
+            XCTAssertEqual(r?.show, show, name, line: line)
+            XCTAssertEqual(r?.season, s, name, line: line)
+            XCTAssertEqual(r?.episode, e, name, line: line)
+            XCTAssertEqual(r?.title, title, name, line: line)
+        }
+        check("Breaking.Bad.S02E05.720p.WEB-DL.x264", "Breaking Bad", 2, 5, "")
+        check("The Office 2x03 The Dundies", "The Office", 2, 3, "The Dundies")
+        check("Чорнобиль 1 сезон 3 серія", "Чорнобиль", 1, 3, "")
+        check("Чорнобиль. Сезон 1, серія 3. Відкрийте наші серця", "Чорнобиль", 1, 3, "Відкрийте наші серця")
+        check("Друзі s2 e3", "Друзі", 2, 3, "")
+        check("Друзі С02Е03 Назва", "Друзі", 2, 3, "Назва")
+        check("Ходячі мерці - Сезон 2 - Серия 4 [LostFilm]", "Ходячі мерці", 2, 4, "")
+        check("Сваты 3-й сезон 5-а серія", "Сваты", 3, 5, "")
+        check("Witcher.S01E01.The.End's.Beginning.1080p.NF.WEB-DL.DDP5.1", "Witcher", 1, 1, "The End's Beginning")
+        check("Show Episode 4 Title", "Show", 0, 4, "Title")
+    }
+
+    func testMovieParsing() {
+        func check(_ name: String, _ title: String, _ year: String, line: UInt = #line) {
+            let r = TagCleaner.parseMovie(name)
+            XCTAssertEqual(r.title, title, name, line: line)
+            XCTAssertEqual(r.year, year, name, line: line)
+        }
+        check("Inception.2010.1080p.BluRay.x264-SPARKS", "Inception", "2010")
+        check("Кіборги (2017) BDRip 720p", "Кіборги", "2017")
+        check("Джон Уік 4 2023 WEB-DL 1080p", "Джон Уік 4", "2023")
+        check("2 Fast 2 Furious (2003)", "2 Fast 2 Furious", "2003")
+        check("1917.2019.1080p", "1917", "2019")
+        check("Blade Runner 2049 (2017) 2160p", "Blade Runner 2049", "2017")
+        check("The.Matrix.1999.REMASTERED.1080p", "The Matrix", "1999")
+        check("Тіні забутих предків", "Тіні забутих предків", "")
     }
 }

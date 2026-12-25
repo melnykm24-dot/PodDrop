@@ -88,6 +88,8 @@ extension AppState {
         tags.season = t.season ?? 0
         tags.episode = t.episode ?? 0
         tags.summary = t.description ?? ""
+        tags.releaseDate = PodSync.releaseString(t.released ?? 0)
+        if MediaKind(podMedia: t.media) == .audiobook { tags.narrator = t.composer }
         var item = LibItem(id: t.dbid, dbid: t.dbid, tags: tags, kind: MediaKind(podMedia: t.media))
         item.lengthMs = t.lengthMs
         item.size = t.size

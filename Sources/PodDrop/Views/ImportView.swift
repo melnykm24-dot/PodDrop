@@ -43,6 +43,10 @@ struct ImportView: View {
                                 ImportRow(item: $item) { data in
                                     state.setImportCover(group: group.id, item: item.id, data: data)
                                 }
+                                    .onChange(of: item.kind) { _ in
+                                        let g = group.id, i = item.id
+                                        Task { await state.importKindChanged(group: g, item: i) }
+                                    }
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) { editing = EditTarget(group: group.id, item: item.id) }
                                     .contextMenu {
@@ -130,6 +134,14 @@ struct GroupHeader: View {
                         .onSubmit { applyName() }
                         .onChange(of: group.newName) { _ in applyName() }
                 }
+                Menu {
+                    let video = group.items.contains { $0.kind.isVideo }
+                    ForEach(MediaKind.allCases.filter { $0.isVideo == video }) { k in
+                        Button(k.title) { let g = group.id; Task { await state.setGroupKind(g, k) } }
+                    }
+                } label: { Label("Тип для всіх", systemImage: "square.stack") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Один тип для всіх файлів групи: музика, подкаст, аудіокнига, фільм, серіал…")
                 Button {
                     if let d = AppState.pickImage() { state.setImportCover(group: group.id, item: nil, data: d, allInGroup: true) }
                 } label: { Label("Обкладинка для всіх…", systemImage: "photo") }
@@ -291,6 +303,48 @@ struct TagEditor: View {
                     if cover != nil { Button("Прибрати", role: .destructive) { cover = nil }.buttonStyle(.link) }
                 }
                 Form {
+                    switch kind {
+                    case .podcast:
+                        TextField("Подкаст", text: $tags.album)
+                        TextField("Назва випуску", text: $tags.title)
+                        TextField("Автор", text: $tags.artist)
+                        TextField("Дата випуску (рррр-мм-дд)", text: Binding(get: { tags.releaseDate }, set: {
+                            tags.releaseDate = $0.trimmed
+                            if $0.trimmed.count >= 4 { tags.year = String($0.trimmed.prefix(4)) }
+                        }))
+                        TextField("Жанр", text: $tags.genre)
+                        TextField("Опис", text: $tags.summary, axis: .vertical).lineLimit(3...6)
+                    case .audiobook:
+                        TextField("Назва книги", text: $tags.album)
+                        TextField("Назва глави / файлу", text: $tags.title)
+                        TextField("Автор", text: $tags.artist)
+                        TextField("Читець", text: $tags.narrator)
+                        HStack {
+                            TextField("Рік", text: $tags.year)
+                            TextField("Жанр", text: $tags.genre)
+                        }
+                        TextField("Опис", text: $tags.summary, axis: .vertical).lineLimit(3...6)
+                    case .video:
+                        TextField("Назва", text: $tags.title)
+                        TextField("Режисер", text: $tags.artist)
+                        HStack {
+                            TextField("Рік", text: $tags.year)
+                            TextField("Жанр", text: $tags.genre)
+                        }
+                        TextField("Опис", text: $tags.summary, axis: .vertical).lineLimit(3...6)
+                    case .tvShow:
+                        TextField("Серіал", text: $tags.tvShow)
+                        TextField("Назва серії", text: $tags.title)
+                        HStack {
+                            TextField("Сезон", value: $tags.season, format: .number)
+                            TextField("Серія", value: $tags.episode, format: .number)
+                        }
+                        HStack {
+                            TextField("Рік", text: $tags.year)
+                            TextField("Жанр", text: $tags.genre)
+                        }
+                        TextField("Опис", text: $tags.summary, axis: .vertical).lineLimit(3...6)
+                    default:
                     TextField("Назва", text: $tags.title)
                     TextField("Виконавець", text: $tags.artist)
                     TextField("Альбом", text: $tags.album)
@@ -305,21 +359,17 @@ struct TagEditor: View {
                         TextField("Рік", text: $tags.year)
                         TextField("Жанр", text: $tags.genre)
                     }
-                    if kind == .tvShow {
-                        TextField("Серіал", text: $tags.tvShow)
-                        HStack {
-                            TextField("Сезон", value: $tags.season, format: .number)
-                            TextField("Серія", value: $tags.episode, format: .number)
-                        }
-                    }
                     Toggle("Збірка різних виконавців", isOn: $tags.compilation)
                     Toggle("Грати без пауз між треками", isOn: $tags.gapless)
+                    }
                     Picker("Тип", selection: $kind) { ForEach(MediaKind.allCases.filter { $0.isVideo == kind.isVideo }) { Text($0.title).tag($0) } }
                 }
             }
-            Text("Текст пісні").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $tags.lyrics).font(.callout).frame(height: 140)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
+            if kind == .music || kind == .musicVideo {
+                Text("Текст пісні").font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: $tags.lyrics).font(.callout).frame(height: 140)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
+            }
             HStack {
                 Spacer()
                 Button("Готово") { dismiss() }.keyboardShortcut(.defaultAction)

@@ -25,6 +25,13 @@ struct CatalogAlbum {
 /// Пошук альбому в каталогах. Головне джерело — Apple Music (як просив Ð²Ð»Ð°ÑÐ½Ð¸Ðº: «все за каталогом Apple»),
 /// запасне — Deezer. Обидва безкоштовні й без ключа.
 enum Catalogs {
+    /// Дві назви — про одне (без регістру, знаків і артиклів; одна може містити іншу).
+    static func similar(_ a: String, _ b: String) -> Bool {
+        let x = a.normalizedKey, y = b.normalizedKey
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        return x == y || x.contains(y) || y.contains(x)
+    }
+
     /// Найкращий альбом для групи треків: збіг виконавця й назви, а при кількох виданнях —
     /// те, де найбільше треків цієї групи збігається за назвою і тривалістю.
     static func findAlbum(artist: String, album: String, items: [(title: String, duration: Double)]) async -> CatalogAlbum? {
@@ -265,5 +272,67 @@ enum Catalogs {
                                 genre: a.genres?.data?.first?.name ?? "", trackCount: a.nb_tracks ?? tracks.count,
                                 discCount: tracks.map(\.disc).max() ?? 1, coverURL: a.cover_xl.flatMap(URL.init(string:)), tracks: tracks)
         }
+    }
+}
+
+/// Пошук випуску подкасту в Apple Podcasts (iTunes Search API, без ключа).
+enum ApplePodcasts {
+    struct Episode { var title: String; var show: String; var author: String; var date: String; var summary: String; var genre: String; var artwork: URL? }
+
+    private struct R: Decodable { let results: [E] }
+    private struct E: Decodable {
+        let trackName: String?
+        let collectionName: String?
+        let artistName: String?
+        let releaseDate: String?
+        let description: String?
+        let shortDescription: String?
+        let artworkUrl600: String?
+        let artworkUrl160: String?
+        let genres: [G]?
+        let primaryGenreName: String?
+    }
+    private struct G: Decodable {
+        let name: String?
+        init(from decoder: Decoder) throws {
+            // У випусках жанри приходять як об'єкти {name, id}, у шоу — як рядки.
+            if let c = try? decoder.singleValueContainer(), let s = try? c.decode(String.self) { name = s; return }
+            let k = try decoder.container(keyedBy: CodingKeys.self)
+            name = try k.decodeIfPresent(String.self, forKey: .name)
+        }
+        enum CodingKeys: String, CodingKey { case name }
+    }
+
+    static func findEpisode(title: String, show: String) async -> Episode? {
+        let t = title.trimmed
+        guard t.count >= 3 else { return nil }
+        let want = t.normalizedKey
+        let terms = show.trimmed.isEmpty ? [t] : ["\(show) \(t)", t]
+        for term in terms {
+            for country in ["ua", "us"] {
+                let u = URL.build("https://itunes.apple.com/search", ["media": "podcast", "entity": "podcastEpisode", "limit": "25", "country": country, "term": term])
+                guard let r = try? await HTTP.shared.json(R.self, u, minInterval: 0.4) else { continue }
+                let best = r.results.first { e in
+                    let n = (e.trackName ?? "").normalizedKey
+                    guard !n.isEmpty else { return false }
+                    let showOK = show.trimmed.isEmpty || Catalogs.similar((e.collectionName ?? ""), show)
+                    return showOK && (n == want || (min(n.count, want.count) >= 8 && (n.contains(want) || want.contains(n))))
+                }
+                if let e = best { return episode(e) }
+            }
+        }
+        return nil
+    }
+
+    private static func episode(_ e: E) -> Episode {
+        let date = String((e.releaseDate ?? "").prefix(10))
+        var text = e.description ?? e.shortDescription ?? ""
+        text = text.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'").trimmed
+        let art = (e.artworkUrl600 ?? e.artworkUrl160).flatMap { URL(string: $0.replacingOccurrences(of: "160x160", with: "600x600")) }
+        return Episode(title: e.trackName ?? "", show: e.collectionName ?? "", author: e.artistName ?? "", date: date,
+                       summary: text, genre: e.genres?.compactMap(\.name).first(where: { $0 != "Podcasts" }) ?? e.primaryGenreName ?? "", artwork: art)
     }
 }

@@ -221,25 +221,63 @@ enum TagCleaner {
     }
 
     /// «Назва серіалу S01E02 Назва серії», «Show.Name.1x02», «Серіал - s1e2 - ...» → серіал, сезон, серія, назва.
+    /// Хвіст з якістю, озвучкою й групою релізу («720p WEB-DL x264 LostFilm») — не частина назви.
+    static let releaseJunk = #"(?i)\b(480p|576p|720p|1080p|1440p|2160p|4k|uhd|hdr10?|sdr|web[- ]?dl|web[- ]?rip|webrip|hdtv|hdrip|bdrip|brrip|blu[- ]?ray|dvdrip|dvd5|dvd9|remux|x264|x265|h ?264|h ?265|hevc|avc|10bit|aac\d?(\.\d)?|ac3|eac3|ddp?\d?(\.\d)?|dts|atmos|rus|ukr|eng|sub|subs|dub|mvo|lostfilm|newstudio|amzn|nf|hmax|dsnp|proper|repack|remastered|extended|unrated|imax)\b.*$"#
+
+    /// Назва файлу без крапок-роздільників, підкреслень і квадратних дужок («[LostFilm]»). Десяткові «5.1» лишаються.
+    static func releaseName(_ name: String) -> String {
+        var n = name.replacingOccurrences(of: "_", with: " ")
+        n = n.replacingOccurrences(of: #"(?<=\d)\.(?=\d{2,})"#, with: " ", options: .regularExpression)
+        n = n.replacingOccurrences(of: #"(?<!\d)\.|\.(?!\d)"#, with: " ", options: .regularExpression)
+        n = n.replacingOccurrences(of: #"\[[^\]]*\]"#, with: " ", options: .regularExpression)
+        return n
+    }
+
+    static func tidyPart(_ x: String) -> String {
+        x.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -–—_[](),:."))
+    }
+
+    static func groups(_ pattern: String, _ s: String) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
+    }
+
+    /// Серія з назви файлу, латиницею чи кирилицею: «Show S02E03 Title», «Show 2x03», «Сезон 2, серія 3»,
+    /// «2 сезон 3 серія», «s2 e3», «С02Е03». Без сезону — season = 0 (тоді його треба вписати вручну).
     static func parseEpisode(_ name: String) -> (show: String, season: Int, episode: Int, title: String)? {
-        let n = name.replacingOccurrences(of: "_", with: " ")
-        let patterns = [#"(?i)^(.*?)[\s.\-]*s(\d{1,2})[\s.]*e(\d{1,3})(.*)$"#, #"(?i)^(.*?)[\s.\-]+(\d{1,2})x(\d{1,3})(.*)$"#]
-        for p in patterns {
-            guard let re = try? NSRegularExpression(pattern: p),
-                  let m = re.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)), m.numberOfRanges == 5,
-                  let r1 = Range(m.range(at: 1), in: n), let r2 = Range(m.range(at: 2), in: n),
-                  let r3 = Range(m.range(at: 3), in: n), let r4 = Range(m.range(at: 4), in: n),
-                  let season = Int(n[r2]), let episode = Int(n[r3]) else { continue }
-            func tidyPart(_ x: Substring) -> String {
-                String(x).replacingOccurrences(of: ".", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " -–_[]()")).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
-            }
-            let show = tidyPart(n[r1])
-            var title = tidyPart(n[r4])
-            // Хвіст з якістю й групою релізу («720p WEB-DL x264») — не назва серії.
-            title = title.replacingOccurrences(of: #"(?i)\b(480p|720p|1080p|2160p|4k|web[- ]?dl|webrip|hdtv|bluray|x264|x265|h264|hevc|aac).*$"#, with: "", options: .regularExpression).trimmed
-            guard !show.isEmpty else { continue }
-            return (show, season, episode, title)
+        let n = releaseName(name)
+        let sw = #"(?:сезон|season|сез\.?)"#
+        let ew = #"(?:серія|серия|серії|серии|епізод|эпизод|episode|ep\.?|еп\.?)"#
+        let full = [
+            #"(?i)^(.*?)[\s\-–]*\b[sс](\d{1,2})[\s.\-]*[eе](\d{1,3})(.*)$"#,
+            #"(?i)^(.*?)[\s\-–]*\b(\d{1,2})[xх](\d{1,3})\b(.*)$"#,
+            #"(?i)^(.*?)[\s\-–,]*"# + sw + #"\s*(\d{1,2})[\s,.\-–]*"# + ew + #"\s*(\d{1,3})(.*)$"#,
+            #"(?i)^(.*?)[\s\-–,]*(\d{1,2})\s*(?:-?й\s*)?"# + sw + #"[\s,.\-–]*(\d{1,3})\s*(?:-?а\s*)?"# + ew + #"(.*)$"#,
+        ]
+        for p in full {
+            guard let g = groups(p, n), g.count == 4, let season = Int(g[1]), let episode = Int(g[2]) else { continue }
+            return (tidyPart(g[0]), season, episode, tidyPart(g[3].replacingOccurrences(of: releaseJunk, with: "", options: .regularExpression)))
+        }
+        let onlyEpisode = [
+            #"(?i)^(.*?)[\s\-–,]*"# + ew + #"\s*(\d{1,3})(.*)$"#,
+            #"(?i)^(.*?)[\s\-–,]*(\d{1,3})\s*(?:-?а\s*)?"# + ew + #"(.*)$"#,
+        ]
+        for p in onlyEpisode {
+            guard let g = groups(p, n), g.count == 3, let episode = Int(g[1]) else { continue }
+            return (tidyPart(g[0]), 0, episode, tidyPart(g[2].replacingOccurrences(of: releaseJunk, with: "", options: .regularExpression)))
         }
         return nil
+    }
+
+    /// Фільм з назви файлу: «Inception.2010.1080p.BluRay» → «Inception», 2010; «Кіборги (2017) BDRip» → «Кіборги», 2017.
+    static func parseMovie(_ name: String) -> (title: String, year: String) {
+        let n = releaseName(name)
+        if let g = groups(#"(?i)^(.+)[\s(\[\-–,]+((?:19|20)\d{2})(?:[\s)\]\-–,]|$)(.*)$"#, n), g.count == 3 {
+            let t = tidyPart(g[0])
+            if !t.isEmpty { return (t, g[1]) }
+        }
+        return (tidyPart(n.replacingOccurrences(of: releaseJunk, with: "", options: .regularExpression)), "")
     }
 }

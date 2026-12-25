@@ -27,6 +27,8 @@ struct ImportItem: Identifiable {
     var include = true
     var keepLossy = false
     var kind: MediaKind = .music
+    /// Для якого типу вже заповнено поля (щоб зміна типу не запускала пошук двічі).
+    var filledKind: MediaKind?
     var progress: Double = 0
 
     var qualityWarning: String? { kind == .music ? info?.qualityWarning : nil }

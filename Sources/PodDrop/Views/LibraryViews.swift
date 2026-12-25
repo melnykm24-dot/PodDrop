@@ -76,7 +76,7 @@ struct ItemsTable: View {
                 }
                 .width(min: 180, ideal: 280)
                 TableColumn(kind.isVideo ? "Автор" : "Виконавець", value: \.artist)
-                TableColumn(kind == .tvShow ? "Серіал" : "Альбом", value: \.album)
+                TableColumn(kind == .tvShow ? "Серіал" : kind == .podcast ? "Подкаст" : kind == .audiobook ? "Книга" : "Альбом", value: \.album)
                 TableColumn(kind == .tvShow ? "Сезон" : "Диск", value: \.disc) { r in Text(r.disc > 0 ? "\(r.disc)" : "") }.width(48)
                 TableColumn(kind == .tvShow ? "Серія" : "№", value: \.track) { r in Text(r.track > 0 ? "\(r.track)" : "") }.width(40)
                 TableColumn("Рік", value: \.year).width(50)
@@ -478,7 +478,7 @@ struct PlaylistView: View {
 // MARK: - Інформація і теги (один або кілька)
 
 enum TagField: String, CaseIterable, Identifiable {
-    case title, artist, album, albumArtist, genre, year, track, trackCount, disc, discCount, tvShow, season, episode, summary
+    case title, artist, album, albumArtist, genre, year, track, trackCount, disc, discCount, tvShow, season, episode, summary, releaseDate, narrator
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -496,6 +496,8 @@ enum TagField: String, CaseIterable, Identifiable {
         case .season: return "Сезон"
         case .episode: return "Серія"
         case .summary: return "Опис"
+        case .releaseDate: return "Дата випуску"
+        case .narrator: return "Читець"
         }
     }
     func get(_ t: TrackTags) -> String {
@@ -514,6 +516,8 @@ enum TagField: String, CaseIterable, Identifiable {
         case .season: return t.season > 0 ? String(t.season) : ""
         case .episode: return t.episode > 0 ? String(t.episode) : ""
         case .summary: return t.summary
+        case .releaseDate: return t.releaseDate
+        case .narrator: return t.narrator
         }
     }
     func set(_ t: inout TrackTags, _ v: String) {
@@ -533,6 +537,10 @@ enum TagField: String, CaseIterable, Identifiable {
         case .season: t.season = n
         case .episode: t.episode = n
         case .summary: t.summary = v
+        case .releaseDate:
+            t.releaseDate = v.trimmed
+            if v.trimmed.count >= 4 { t.year = String(v.trimmed.prefix(4)) }
+        case .narrator: t.narrator = v
         }
     }
 }
@@ -590,6 +598,27 @@ struct InfoSheet: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                        if kind == .podcast {
+                            row(.album, label: "Подкаст")
+                            if items.count == 1 { row(.title, label: "Назва випуску") }
+                            row(.artist, label: "Автор")
+                            row(.genre)
+                            GridRow {
+                                Text("Дата випуску").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                                field(.releaseDate, width: 120)
+                            }
+                            summaryRow
+                        } else if kind == .audiobook {
+                            if items.count == 1 { row(.title, label: "Назва книги") } else { row(.album, label: "Назва книги") }
+                            row(.artist, label: "Автор")
+                            row(.narrator)
+                            row(.genre)
+                            GridRow {
+                                Text("Рік").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                                field(.year, width: 70)
+                            }
+                            summaryRow
+                        } else {
                         if isTV {
                             row(.tvShow)
                             if items.count == 1 { row(.title, label: "Назва серії") }
@@ -605,16 +634,7 @@ struct InfoSheet: View {
                             Text("Рік").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                             field(.year, width: 70)
                         }
-                        if isVideo {
-                            GridRow(alignment: .top) {
-                                Text("Опис").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                                TextField(original[.summary] == mixed ? "різні" : "", text: Binding(get: { values[.summary] == mixed ? "" : values[.summary] ?? "" }, set: { new in
-                                    let shown = values[.summary] == mixed ? "" : values[.summary] ?? ""
-                                    if new != shown { values[.summary] = new }
-                                }), axis: .vertical)
-                                .lineLimit(3...6)
-                                .textFieldStyle(.roundedBorder)
-                            }
+                        if isVideo { summaryRow }
                         }
                         typeRows
                     }
@@ -665,6 +685,18 @@ struct InfoSheet: View {
                     Text("   диск").foregroundStyle(.secondary); field(.disc, width: 40); Text("з").foregroundStyle(.secondary); field(.discCount, width: 40)
                 }
             }
+        }
+    }
+
+    @ViewBuilder var summaryRow: some View {
+        GridRow(alignment: .top) {
+            Text("Опис").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            TextField(original[.summary] == mixed ? "різні" : "", text: Binding(get: { values[.summary] == mixed ? "" : values[.summary] ?? "" }, set: { new in
+                let shown = values[.summary] == mixed ? "" : values[.summary] ?? ""
+                if new != shown { values[.summary] = new }
+            }), axis: .vertical)
+            .lineLimit(3...6)
+            .textFieldStyle(.roundedBorder)
         }
     }
 

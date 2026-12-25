@@ -179,6 +179,7 @@ static void track_json(GString *s, Itdb_Track *t) {
     kv_int(s, "remember", t->remember_playback_position, TRUE);
     kv_int(s, "artworkID", t->mhii_link, TRUE);
     kv_int(s, "lyrics", t->lyrics_flag, TRUE);
+    kv_int(s, "released", (gint64)t->time_released, TRUE);
     kv_int(s, "hasArtwork", t->has_artwork == 0x01 ? 1 : 0, FALSE);
     g_string_append_c(s, '}');
     g_free(id);
@@ -365,6 +366,7 @@ static void set_str(gchar **field, GKeyFile *kf, const char *g, const char *k) {
 /* Поля, спільні для додавання й зміни. */
 static void apply_fields(Itdb_Track *t, GKeyFile *kf, const char *g) {
     if (g_key_file_has_key(kf, g, "lyricsFlag", NULL)) t->lyrics_flag = (guint8)kf_int(kf, g, "lyricsFlag", 0);
+    if (g_key_file_has_key(kf, g, "released", NULL)) t->time_released = (time_t)kf_int(kf, g, "released", 0);
     if (g_key_file_has_key(kf, g, "fileSize", NULL)) t->size = (guint32)kf_int(kf, g, "fileSize", t->size);
     set_str(&t->title, kf, g, "title");
     set_str(&t->artist, kf, g, "artist");
@@ -563,7 +565,11 @@ static int cmd_apply(const char *mp, const char *planPath) {
             Itdb_Playlist *pp = itdb_playlist_podcasts(db);
             if (!pp) { pp = itdb_playlist_new("Podcasts", FALSE); itdb_playlist_set_podcasts(pp); itdb_playlist_add(db, pp, -1); }
             itdb_playlist_add_track(pp, t, -1);
+            t->mark_unplayed = 0x02;          /* синя крапка «не слухано», як в iTunes */
+            t->skip_when_shuffling = 1;
+            if (!t->podcasturl) t->podcasturl = g_strdup("");
         }
+        if (t->mediatype & ITDB_MEDIATYPE_AUDIOBOOK) t->skip_when_shuffling = 1;
         set_artwork(t, kf, groups[i], errors);
         GError *cerr = NULL;
         if (!itdb_cp_track_to_ipod(t, file, &cerr)) {

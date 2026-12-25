@@ -64,6 +64,7 @@ enum PodSync {
         var remember: Int
         var artworkID: Int
         var lyrics: Int?
+        var released: Int?
         var hasArtwork: Int
     }
 
@@ -208,6 +209,26 @@ enum PodSync {
     }
 
     /// Поля тегів для плану (додавання й зміни).
+    /// «2026-12-25» → секунди з 1970 (полудень, щоб не з'їхати на день через часовий пояс).
+    static func releaseEpoch(_ s: String) -> Int? {
+        guard s.count == 10 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        guard let d = f.date(from: s + " 12:00") else { return nil }
+        return Int(d.timeIntervalSince1970)
+    }
+
+    static func releaseString(_ epoch: Int) -> String {
+        guard epoch > 0 else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(epoch)))
+    }
+
     static func tagFields(_ t: TrackTags, kind: MediaKind) -> [(String, String)] {
         var f: [(String, String)] = [
             ("title", t.title), ("artist", t.artist), ("album", t.album), ("albumArtist", t.albumArtist),
@@ -220,7 +241,9 @@ enum PodSync {
             ("remember", kind.remembersPosition ? "1" : "0"),
             ("gapless", t.gapless && kind == .music ? "1" : "0")
         ]
-        if kind.isVideo { f.append(("description", t.summary)) }
+        if kind.isVideo || kind == .podcast || kind == .audiobook { f.append(("description", t.summary)) }
+        if kind == .audiobook { f.append(("composer", t.narrator)) }
+        if let r = releaseEpoch(t.releaseDate) { f.append(("released", String(r))) }
         if kind == .tvShow {
             f += [("tvShow", t.tvShow), ("season", String(t.season)), ("episode", String(t.episode)),
                   ("tvEpisode", t.season > 0 && t.episode > 0 ? String(format: "S%02dE%02d", t.season, t.episode) : "")]

@@ -153,8 +153,10 @@ enum MP4Tagger {
     static func buildIlst(tags: TrackTags, cover: Data?, kind: MediaKind) -> Data {
         var items = Data()
         let nam = "\u{A9}nam", art = "\u{A9}ART", alb = "\u{A9}alb", day = "\u{A9}day", gen = "\u{A9}gen", lyr = "\u{A9}lyr", too = "\u{A9}too"
+        // Для подкастів повна дата випуску (так її показує iPod), для решти — рік.
+        let date = tags.releaseDate.count == 10 ? tags.releaseDate + "T12:00:00Z" : tags.year
         [text(nam, tags.title), text(art, tags.artist), text("aART", tags.albumArtist), text(alb, tags.album),
-         text(day, tags.year), text(gen, tags.genre), text(lyr, tags.lyrics), text(too, "PodDrop")]
+         text(day, date), text(gen, tags.genre), text(lyr, tags.lyrics), text("\u{A9}wrt", tags.narrator), text(too, "PodDrop")]
             .compactMap { $0 }.forEach { items.append($0) }
 
         if tags.trackNumber > 0 {
@@ -167,8 +169,9 @@ enum MP4Tagger {
             v.appendU16(0); v.appendU16(UInt16(clamping: tags.discNumber)); v.appendU16(UInt16(clamping: tags.discCount))
             items.append(item("disk", dataType: 0, v))
         }
-        if kind.isVideo, let d = text("desc", String(tags.summary.prefix(255))) { items.append(d) }
-        if kind.isVideo, tags.summary.count > 255, let d = text("ldes", tags.summary) { items.append(d) }
+        let described = kind.isVideo || kind == .podcast || kind == .audiobook
+        if described, let d = text("desc", String(tags.summary.prefix(255))) { items.append(d) }
+        if described, tags.summary.count > 255, let d = text("ldes", tags.summary) { items.append(d) }
         items.append(flag("cpil", tags.compilation ? 1 : 0))
         items.append(flag("pgap", tags.gapless ? 1 : 0))
         switch kind {

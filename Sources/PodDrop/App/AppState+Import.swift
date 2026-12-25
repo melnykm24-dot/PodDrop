@@ -78,15 +78,13 @@ extension AppState {
                 }
                 let existing = await TagReader.read(item.url)
                 item.tags = TagCleaner.clean(existing.tags, kind: item.kind)
-                if item.kind.isVideo, let ep = TagCleaner.parseEpisode(item.url.deletingPathExtension().lastPathComponent) {
-                    item.kind = .tvShow
-                    item.tags.tvShow = ep.show
-                    item.tags.season = ep.season
-                    item.tags.episode = ep.episode
-                    if !ep.title.isEmpty { item.tags.title = ep.title }
-                    item.tags.album = ep.show
-                    item.tags.trackNumber = ep.episode
+                if item.kind.isVideo {
+                    if TagCleaner.parseEpisode(item.url.deletingPathExtension().lastPathComponent) != nil {
+                        item.kind = .tvShow
+                    }
+                    fillVideoFromName(&item)
                 }
+                item.filledKind = item.kind
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
                 if item.kind == .music {
@@ -352,11 +350,13 @@ extension AppState {
             }
         }
 
+        // Аудіокниги з кількох файлів зшиваються в одну книгу ще до решти.
+        let stitched = await stitchAudiobooks()
         let work = groups.indices.flatMap { gi in groups[gi].items.indices.map { (gi, $0) } }
             .filter { groups[$0.0].items[$0.1].include && groups[$0.0].items[$0.1].status == .ready && !groups[$0.0].items[$0.1].needsDecision }
-        guard !work.isEmpty else { return }
+        guard !work.isEmpty || !stitched.isEmpty else { return }
 
-        var added = 0
+        var added = stitched.isEmpty ? 0 : 1
         for (n, (gi, ii)) in work.enumerated() {
             progress = Double(n) / Double(work.count)
             groups[gi].items[ii].status = .processing
@@ -422,16 +422,26 @@ extension AppState {
                 outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(wantExt))
                 try FileManager.default.moveItem(at: tmp, to: outURL)
             } else {
-                // Стиснутий файл: перекодування якості не додасть, тож копіюємо як є.
-                let ext = (srcExt == "m4a" || srcExt == "aac" || srcExt == "m4b") ? (item.kind == .audiobook ? "m4b" : "m4a") : srcExt
-                outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(ext))
-                try AudioConverter.copy(input: item.url, output: outURL)
+                if ["mp3", "m4a", "aac", "m4b"].contains(srcExt) {
+                    // Стиснутий файл, який iPod грає: перекодування якості не додасть, тож копіюємо як є.
+                    let ext = srcExt == "mp3" ? "mp3" : (item.kind == .audiobook ? "m4b" : "m4a")
+                    outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(ext))
+                    try AudioConverter.copy(input: item.url, output: outURL)
+                } else {
+                    // Формат, який iPod не грає (OGG, Opus, CAF тощо): перетворюємо в AAC.
+                    let tmp = tempOut.appendingPathExtension("m4a")
+                    try await AudioExport.toM4A(input: item.url, output: tmp)
+                    outURL = Paths.unique(dir.appendingPathComponent(baseName).appendingPathExtension(wantExt))
+                    try FileManager.default.moveItem(at: tmp, to: outURL)
+                }
             }
         }
 
         let isMP4 = ["m4a", "m4b", "m4v", "mp4"].contains(outURL.pathExtension.lowercased())
         if isMP4 {
             try MP4Tagger.write(tags: tags, cover: item.cover, kind: item.kind, to: outURL)
+        } else if outURL.pathExtension.lowercased() == "mp3", !tags.lyrics.trimmed.isEmpty {
+            try? ID3Lyrics.set(tags.lyrics, in: outURL)
         }
         return (outURL, tags)
     }
@@ -487,5 +497,177 @@ extension AppState {
                 groups[gi].items[i].diag.append("Каталог \(album.source): «\(album.title)», \(album.year), диск \(tr.disc), трек \(tr.number).")
             }
         }
+    }
+}
+
+// MARK: - Тип файлу: фільм, серіал, подкаст, аудіокнига
+
+extension AppState {
+    /// Назва, рік, серіал, сезон і серія з назви файлу (без каталогів). Те, що не вийшло розібрати, позначається.
+    func fillVideoFromName(_ item: inout ImportItem) {
+        let name = item.url.deletingPathExtension().lastPathComponent
+        let fileTitle = item.tags.title.trimmed
+        let titleIsFileName = fileTitle.isEmpty || fileTitle.normalizedKey == name.normalizedKey
+            || fileTitle.normalizedKey == TagCleaner.releaseName(name).normalizedKey
+        switch item.kind {
+        case .tvShow:
+            if let ep = TagCleaner.parseEpisode(name) {
+                if !ep.show.isEmpty { item.tags.tvShow = ep.show; item.tags.album = ep.show }
+                if ep.season > 0 { item.tags.season = ep.season; item.tags.discNumber = ep.season }
+                item.tags.episode = ep.episode
+                item.tags.trackNumber = ep.episode
+                if !ep.title.isEmpty, titleIsFileName { item.tags.title = ep.title }
+                else if titleIsFileName { item.tags.title = "Серія \(ep.episode)" }
+            }
+            var missing: [String] = []
+            if item.tags.tvShow.trimmed.isEmpty { missing.append("серіал") }
+            if item.tags.season <= 0 { missing.append("сезон") }
+            if item.tags.episode <= 0 { missing.append("серію") }
+            item.recognitionNote = missing.isEmpty ? nil : "Не розпізнано з назви файлу: \(missing.joined(separator: ", ")). Впиши вручну (двічі клацни рядок)."
+        case .video:
+            let m = TagCleaner.parseMovie(name)
+            if titleIsFileName, !m.title.isEmpty { item.tags.title = m.title }
+            if item.tags.year.trimmed.isEmpty { item.tags.year = m.year }
+            item.tags.tvShow = ""; item.tags.season = 0; item.tags.episode = 0
+            item.recognitionNote = item.tags.year.isEmpty ? "Рік не розпізнано з назви файлу. Якщо треба, впиши вручну." : nil
+        default:
+            break
+        }
+    }
+
+    /// Користувач змінив тип файлу в «Додати»: одразу заповнюємо поля для нового типу.
+    func importKindChanged(group gid: UUID, item iid: UUID) async {
+        guard let gi = groups.firstIndex(where: { $0.id == gid }),
+              let ii = groups[gi].items.firstIndex(where: { $0.id == iid }) else { return }
+        var item = groups[gi].items[ii]
+        guard item.filledKind != item.kind else { return }
+        item.filledKind = item.kind
+        groups[gi].items[ii].filledKind = item.kind
+        switch item.kind {
+        case .tvShow, .video:
+            fillVideoFromName(&item)
+            groups[gi].items[ii] = item
+        case .podcast:
+            await fillPodcasts(group: gid, items: [iid])
+        case .audiobook:
+            item.recognitionNote = groups[gi].items.filter({ $0.include && $0.kind == .audiobook }).count > 1
+                ? "Файли аудіокниги зшиються в одну книгу M4B, кожен файл стане главою." : nil
+            groups[gi].items[ii] = item
+        default:
+            item.recognitionNote = nil
+            groups[gi].items[ii] = item
+        }
+    }
+
+    /// «Тип для всіх» у заголовку групи.
+    func setGroupKind(_ gid: UUID, _ kind: MediaKind) async {
+        guard let gi = groups.firstIndex(where: { $0.id == gid }) else { return }
+        let ids = groups[gi].items.indices.filter { groups[gi].items[$0].info?.isSupported == true && groups[gi].items[$0].kind.isVideo == kind.isVideo }
+        for ii in ids { groups[gi].items[ii].kind = kind }
+        for ii in ids { await importKindChanged(group: gid, item: groups[gi].items[ii].id) }
+    }
+
+    /// Подкаст: шукаємо випуск в Apple Podcasts за назвою; якщо немає (наприклад, аудіо з Telegram) —
+    /// назва з файлу й дата файлу, решту користувач допише сам.
+    func fillPodcasts(group gid: UUID, items ids: [UUID]) async {
+        for iid in ids {
+            guard let gi = groups.firstIndex(where: { $0.id == gid }),
+                  let ii = groups[gi].items.firstIndex(where: { $0.id == iid }) else { continue }
+            var item = groups[gi].items[ii]
+            guard item.kind == .podcast else { continue }
+            busy = "Шукаю подкаст: \(item.url.lastPathComponent)"
+            let fileName = TagCleaner.tidyPart(TagCleaner.releaseName(item.url.deletingPathExtension().lastPathComponent))
+            if item.tags.title.trimmed.isEmpty { item.tags.title = fileName }
+            item.tags.trackNumber = 0; item.tags.trackCount = 0; item.tags.discNumber = 0; item.tags.discCount = 0
+            item.tags.compilation = false
+            item.tags.lyrics = ""
+            if let ep = await ApplePodcasts.findEpisode(title: item.tags.title, show: item.tags.album) {
+                item.tags.title = ep.title
+                item.tags.album = ep.show
+                if !ep.author.isEmpty { item.tags.artist = ep.author; item.tags.albumArtist = ep.author }
+                if !ep.date.isEmpty { item.tags.releaseDate = ep.date; item.tags.year = String(ep.date.prefix(4)) }
+                if !ep.summary.isEmpty { item.tags.summary = ep.summary }
+                if !ep.genre.isEmpty { item.tags.genre = ep.genre }
+                if item.cover == nil, let u = ep.artwork, let d = try? await HTTP.shared.data(u) {
+                    item.cover = ImageUtil.normalizedCover(d, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)) ?? d
+                }
+                item.catalog = "Apple Podcasts"
+                item.recognitionNote = nil
+                item.recognizedBy = "Apple Podcasts"
+            } else {
+                if item.tags.releaseDate.isEmpty {
+                    let attrs = try? item.url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+                    if let d = attrs?.creationDate ?? attrs?.contentModificationDate {
+                        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+                        item.tags.releaseDate = f.string(from: d)
+                        item.tags.year = String(item.tags.releaseDate.prefix(4))
+                    }
+                }
+                if item.tags.genre.trimmed.isEmpty { item.tags.genre = "Podcast" }
+                item.recognitionNote = "Немає в Apple Podcasts: назва з файлу, дата — коли файл завантажено. Назву подкасту, автора й опис допиши вручну."
+            }
+            groups[gi].items[ii] = item
+        }
+        busy = nil
+    }
+
+    /// Аудіокнига з кількох файлів групи → одна книга M4B, кожен файл стає главою.
+    /// Повертає індекси файлів, які пішли в книгу (їх більше не обробляти окремо).
+    func stitchAudiobooks() async -> Set<String> {
+        var used = Set<String>()
+        for gi in groups.indices {
+            let idx = groups[gi].items.indices.filter {
+                let it = groups[gi].items[$0]
+                return it.include && it.kind == .audiobook && it.status == .ready && it.info?.isSupported == true
+            }
+            guard idx.count > 1 else { continue }
+            let parts = idx.sorted { a, b in
+                let x = groups[gi].items[a], y = groups[gi].items[b]
+                if x.tags.discNumber != y.tags.discNumber { return x.tags.discNumber < y.tags.discNumber }
+                if x.tags.trackNumber != y.tags.trackNumber, x.tags.trackNumber > 0, y.tags.trackNumber > 0 { return x.tags.trackNumber < y.tags.trackNumber }
+                return x.url.lastPathComponent.localizedStandardCompare(y.url.lastPathComponent) == .orderedAscending
+            }
+            let first = groups[gi].items[parts[0]]
+            var tags = first.tags
+            let folder: String = { if case .folder(let n) = groups[gi].origin { return n }; return "" }()
+            let book = [tags.album, folder, tags.title].map(\.trimmed).first { !$0.isEmpty } ?? "Аудіокнига"
+            tags.title = book
+            tags.album = book
+            let author = [tags.albumArtist, tags.artist].map(\.trimmed).first { !$0.isEmpty } ?? ""
+            tags.artist = author
+            tags.albumArtist = author
+            tags.narrator = parts.map { groups[gi].items[$0].tags.narrator.trimmed }.first { !$0.isEmpty } ?? tags.narrator
+            tags.trackNumber = 1; tags.trackCount = 1; tags.discNumber = 1; tags.discCount = 1
+            tags.lyrics = ""
+            tags.compilation = false
+            if tags.genre.trimmed.isEmpty { tags.genre = "Audiobook" }
+            let cover = parts.compactMap { groups[gi].items[$0].cover }.first
+
+            for ii in parts { groups[gi].items[ii].status = .processing }
+            busy = "Зшиваю аудіокнигу «\(book)» з \(parts.count) файлів…"
+            do {
+                let dir = Paths.processed.appendingPathComponent(Paths.safeFileName(author.isEmpty ? "Невідомий автор" : author))
+                    .appendingPathComponent(Paths.safeFileName(book))
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let out = Paths.unique(dir.appendingPathComponent(Paths.safeFileName(book)).appendingPathExtension("m4b"))
+                let input = parts.enumerated().map { n, ii -> (url: URL, title: String) in
+                    let it = groups[gi].items[ii]
+                    let t = it.tags.title.trimmed
+                    let fallback = TagCleaner.tidyPart(TagCleaner.releaseName(it.url.deletingPathExtension().lastPathComponent))
+                    return (it.url, t.isEmpty || t == book ? (fallback.isEmpty ? "Глава \(n + 1)" : fallback) : t)
+                }
+                let result = try await AudioExport.stitch(input, output: out)
+                try MP4Tagger.write(tags: tags, cover: cover, kind: .audiobook, to: out)
+                try MP4Chapters.add(result.chapters, duration: result.duration, to: out)
+                await addToCopy(file: out, tags: tags, kind: .audiobook, cover: cover, playlist: nil, note: "аудіокнига з \(parts.count) файлів")
+                for ii in parts { groups[gi].items[ii].status = .done; used.insert(groups[gi].items[ii].id.uuidString) }
+                log("Аудіокнигу «\(book)» зшито: \(parts.count) глав.")
+            } catch {
+                for ii in parts { groups[gi].items[ii].status = .failed(error.localizedDescription) }
+                log("Не вдалося зшити аудіокнигу «\(book)»: \(error.localizedDescription)", error: true)
+            }
+        }
+        busy = nil
+        return used
     }
 }
