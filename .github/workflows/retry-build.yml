@@ -1,0 +1,39 @@
+name: Повторити збірку, якщо GitHub не дав Мака
+
+# GitHub іноді скасовує збірку ще до старту через нестачу Маків. Раз на 20 хвилин
+# ця дрібна перевірка (на Linux, там машин досить) перезапускає таку збірку.
+# Не чіпає: справжні помилки (збірка почалась і впала), успішну збірку
+# і збірки, старші за 2 доби.
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Перезапустити збірку, скасовану через нестачу Маків
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0]')
+          id=$(echo "$run" | jq -r .id)
+          status=$(echo "$run" | jq -r .status)
+          concl=$(echo "$run" | jq -r .conclusion)
+          created=$(echo "$run" | jq -r .created_at)
+          echo "Остання збірка $id: $status $concl, створена $created"
+          age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          if [ "$age" -gt 172800 ]; then echo "Старша за 2 доби — не перезапускаю."; exit 0; fi
+          if [ "$status" != "completed" ] || [ "$concl" = "success" ]; then echo "Перезапуск не потрібен."; exit 0; fi
+          steps=$(gh api "repos/$REPO/actions/runs/$id/jobs" --jq '[.jobs[].steps | length] | add // 0')
+          if [ "$steps" = "0" ]; then
+            echo "Збірка не стартувала (не було Мака) — перезапускаю."
+            gh api -X POST "repos/$REPO/actions/runs/$id/rerun-failed-jobs"
+          else
+            echo "Збірка стартувала й завершилась з помилкою — це справжня помилка, не перезапускаю."
+          fi
