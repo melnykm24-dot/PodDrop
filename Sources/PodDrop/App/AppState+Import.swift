@@ -300,10 +300,7 @@ extension AppState {
                     }
                 }
                 if let c = item.cover { item.cover = ImageUtil.normalizedCover(c, maxSide: maxSide) ?? c }
-                if item.kind == .music, item.tags.lyrics.isEmpty, Pref.d.bool(forKey: Pref.fetchLyrics),
-                   let text = await Lyrics.find(artist: item.tags.artist, title: item.tags.title, album: item.tags.album, duration: item.info?.duration ?? 0) {
-                    item.tags.lyrics = text
-                }
+                // Тексти шукаються в самому кінці, на остаточні теги (див. finalLyrics), бо джерело ще можуть змінити.
                 if Pref.d.bool(forKey: Pref.gaplessAll) { item.tags.gapless = true }
                 if case .problem = item.status {} else { item.status = .ready }
                 groups[gi].items[ii] = item
@@ -380,6 +377,7 @@ extension AppState {
         for (n, (gi, ii)) in work.enumerated() {
             progress = Double(n) / Double(work.count)
             groups[gi].items[ii].status = .processing
+            await finalLyrics(gi, ii)
             let item = groups[gi].items[ii]
             busy = "Обробляю \(n + 1) з \(work.count): \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
             do {
@@ -800,5 +798,39 @@ extension AppState {
             groups[gi].items[ii].status = .waiting
         }
         await analyzeAll(autoProcess: false)
+    }
+}
+
+// MARK: - Тексти на остаточні теги
+
+extension AppState {
+    static func lyricsKey(_ t: TrackTags) -> String {
+        let title = t.title.replacingOccurrences(of: #"\s*\((feat|ft)\.?[^)]*\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        return Self.mainArtist(t.artist).normalizedKey + "|" + title.normalizedKey
+    }
+
+    /// Останній крок перед записом: текст для остаточних виконавця й назви. Якщо джерело змінило пісню,
+    /// старий знайдений текст замінюється; текст, який користувач вписав сам, лишається.
+    func finalLyrics(_ gi: Int, _ ii: Int) async {
+        var item = groups[gi].items[ii]
+        guard item.kind == .music, Pref.d.bool(forKey: Pref.fetchLyrics) else { return }
+        let key = Self.lyricsKey(item.tags)
+        let hasText = !item.tags.lyrics.trimmed.isEmpty
+        let autoForOther = item.lyricsAutoKey != nil && item.lyricsAutoKey != key
+        guard !hasText || autoForOther else { return }
+        busy = "Шукаю текст: \(item.tags.title)"
+        let title = item.tags.title.replacingOccurrences(of: #"\s*\((feat|ft)\.?[^)]*\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        var text = await Lyrics.find(artist: item.tags.artist, title: title, album: item.tags.album, duration: item.info?.duration ?? 0)
+        if text == nil, !item.tags.albumArtist.isEmpty, item.tags.albumArtist != item.tags.artist {
+            text = await Lyrics.find(artist: item.tags.albumArtist, title: title, album: item.tags.album, duration: item.info?.duration ?? 0)
+        }
+        if let text {
+            item.tags.lyrics = text
+            item.lyricsAutoKey = key
+        } else if autoForOther {
+            item.tags.lyrics = ""      // старий текст був від іншої пісні
+            item.lyricsAutoKey = nil
+        }
+        groups[gi].items[ii] = item
     }
 }

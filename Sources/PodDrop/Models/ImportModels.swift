@@ -31,6 +31,8 @@ struct ImportItem: Identifiable {
     var filledKind: MediaKind?
     /// Теги з самого файлу (почищені), до розпізнавання — щоб повернути їх, якщо збіг хибний.
     var fileTags: TrackTags?
+    /// Для якої пісні (виконавець|назва) програма сама знайшла текст; nil — текст з файлу чи вписаний вручну.
+    var lyricsAutoKey: String?
     var progress: Double = 0
 
     var qualityWarning: String? { kind == .music ? info?.qualityWarning : nil }
