@@ -5,6 +5,9 @@ on:
     branches: [ui-fix]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   shots:
     strategy:
@@ -42,6 +45,16 @@ jobs:
             sleep 3
           done
           ls -la shots
+      - name: Викласти знімки в гілку ci-shots
+        run: |
+          set -e
+          mkdir -p out/${{ matrix.os }}
+          for f in shots/*.png; do sips -s format jpeg -s formatOptions 80 -Z 1800 "$f" --out "out/${{ matrix.os }}/$(basename "${f%.png}").jpg" >/dev/null; done
+          cd out
+          git init -q -b ci-shots
+          git config user.name ci; git config user.email ci@localhost
+          git add -A; git commit -qm "shots ${{ matrix.os }} ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-shots:ci-shots-${{ matrix.os }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
