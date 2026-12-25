@@ -87,6 +87,19 @@ final class AppState: ObservableObject {
 
     func start() {
         log("PodDrop запущено (\(Self.versionString)).")
+        // Для знімків екрана в перевірках: `--show songs|albums|artists|add|playlist`.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--show"), args.count > i + 1 {
+            switch args[i + 1] {
+            case "songs": section = .songs
+            case "albums": section = .albums
+            case "artists": section = .artists
+            case "add": section = .add
+            case "history": section = .history
+            case "playlist": if let p = copy.playlists.first { section = .playlist(p.id) }
+            default: break
+            }
+        }
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
