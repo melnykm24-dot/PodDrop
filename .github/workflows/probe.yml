@@ -1,0 +1,20 @@
+name: Перевірка каталогу
+on:
+  push:
+    branches: [ui-fix]
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          q() { curl -s "https://itunes.apple.com/$1" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          for r in d.get('results',[]):
+            print(' ', r.get('wrapperType'), '|', r.get('collectionName'), '|', r.get('artistName'), '|', (r.get('releaseDate') or '')[:10], '|', r.get('trackCount'), '|', r.get('collectionId'), '|', r.get('trackNumber'), r.get('trackName'))
+          "; }
+          for c in us ua gb de pl; do echo "== $c album Kanye West Bully"; q "search?term=Kanye+West+Bully&entity=album&limit=8&country=$c"; done
+          for c in us ua; do echo "== $c song Kanye Bully"; q "search?term=Kanye+West+Bully&entity=song&limit=15&country=$c"; done
+          for c in us ua; do echo "== $c album Bully Deluxe"; q "search?term=Bully+Deluxe&entity=album&limit=10&country=$c"; done
+          echo "== EP tracks"; ID=$(curl -s "https://itunes.apple.com/search?term=Ye+BULLY+EP&entity=album&limit=3&country=ua" | python3 -c "import json,sys; r=json.load(sys.stdin)['results']; print(r[0]['collectionId'] if r else '')"); echo $ID; q "lookup?id=$ID&entity=song&limit=100&country=ua"
