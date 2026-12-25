@@ -27,6 +27,11 @@ final class WindowGuard {
                 Task { @MainActor in WindowGuard.shared.fit(w) }
             }
         }
+        // SwiftUI може повернути стиль вікна після оновлення панелі, тому перевіряти часто (це дешево).
+        nc.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { note in
+            guard let w = note.object as? NSWindow, w.styleMask.contains(.fullSizeContentView) else { return }
+            Task { @MainActor in WindowGuard.shared.harden(w) }
+        }
         nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in if let w = WindowGuard.mainWindow { WindowGuard.shared.fit(w) } }
         }
@@ -36,7 +41,18 @@ final class WindowGuard {
     }
 
     /// Стиснути й посунути вікно в межі видимої частини екрана (без рядка меню і Dock).
+    /// Вміст вікна починається під верхньою панеллю, а не під нею: тоді списки ніколи
+    /// не ховаються під панель, хоч би як macOS рахував відступи.
+    func harden(_ w: NSWindow) {
+        guard w === WindowGuard.mainWindow, !CommandLine.arguments.contains("--keep-fullsize") else { return }
+        if w.styleMask.contains(.fullSizeContentView) {
+            w.styleMask.remove(.fullSizeContentView)
+        }
+        if w.titlebarAppearsTransparent { w.titlebarAppearsTransparent = false }
+    }
+
     func fit(_ w: NSWindow) {
+        harden(w)
         guard w === WindowGuard.mainWindow, !w.styleMask.contains(.fullScreen),
               let vis = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
         var f = w.frame

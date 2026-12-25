@@ -49,9 +49,20 @@ jobs:
             sleep 3; killall PodDrop 2>/dev/null || true; sleep 1
           }
           shoot dark-add dark --show add --import "$F" --then songs
-          shoot dark-add dark --show add --import "$F" --then songs
-          shoot light-albums light --show albums
-          shoot tall dark --show songs --frame 1100,1300
+          shoot old-look dark --show songs --keep-fullsize
+          # iPod підключають, коли програма вже працює (як у Paul): панель міняється на льоту.
+          hdiutil detach /Volumes/IPOD || true
+          for v in fix old; do
+            extra=""; [ $v = old ] && extra="--keep-fullsize"
+            defaults write app.poddrop.PodDrop theme dark
+            open -n build/PodDrop.app --args --show songs $extra
+            sleep 8; screencapture -x "shots/plug-$v-a.png" || true
+            hdiutil attach "$RUNNER_TEMP/ipod.dmg" >/dev/null
+            sleep 12; screencapture -x "shots/plug-$v-b.png" || true
+            hdiutil detach /Volumes/IPOD >/dev/null || true
+            sleep 8; screencapture -x "shots/plug-$v-c.png" || true
+            osascript -e 'tell application "PodDrop" to quit' || true; sleep 3; killall PodDrop 2>/dev/null || true
+          done
           ls -la shots
       - name: Викласти знімки в гілку ci-shots
         run: |
