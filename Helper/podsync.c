@@ -178,6 +178,7 @@ static void track_json(GString *s, Itdb_Track *t) {
     kv_int(s, "gapless", t->gapless_track_flag, TRUE);
     kv_int(s, "remember", t->remember_playback_position, TRUE);
     kv_int(s, "artworkID", t->mhii_link, TRUE);
+    kv_int(s, "lyrics", t->lyrics_flag, TRUE);
     kv_int(s, "hasArtwork", t->has_artwork == 0x01 ? 1 : 0, FALSE);
     g_string_append_c(s, '}');
     g_free(id);
@@ -363,6 +364,8 @@ static void set_str(gchar **field, GKeyFile *kf, const char *g, const char *k) {
 
 /* Поля, спільні для додавання й зміни. */
 static void apply_fields(Itdb_Track *t, GKeyFile *kf, const char *g) {
+    if (g_key_file_has_key(kf, g, "lyricsFlag", NULL)) t->lyrics_flag = (guint8)kf_int(kf, g, "lyricsFlag", 0);
+    if (g_key_file_has_key(kf, g, "fileSize", NULL)) t->size = (guint32)kf_int(kf, g, "fileSize", t->size);
     set_str(&t->title, kf, g, "title");
     set_str(&t->artist, kf, g, "artist");
     set_str(&t->album, kf, g, "album");

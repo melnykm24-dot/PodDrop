@@ -118,6 +118,8 @@ final class AppState: ObservableObject {
     @Published var polishSuggestions: [String: TrackTags] = [:]
     /// Скільки треків автоперевірка щойно виправила (для смужки «Скасувати»).
     @Published var autoPolished = 0
+    /// Коротке повідомлення про тексти пісень (смужка вгорі).
+    @Published var lyricsNote: String?
     /// Стан до останніх змін (кнопка «Скасувати», ⌘Z).
     @Published var undoStack: [IPodCopy] = []
     @Published var askQuitMusic = false

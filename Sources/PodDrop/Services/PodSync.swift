@@ -63,6 +63,7 @@ enum PodSync {
         var gapless: Int
         var remember: Int
         var artworkID: Int
+        var lyrics: Int?
         var hasArtwork: Int
     }
 

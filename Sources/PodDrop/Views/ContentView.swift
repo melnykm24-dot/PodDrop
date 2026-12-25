@@ -153,6 +153,7 @@ struct ContentView: View {
         case .artists: ArtistsView(search: search)
         case .albums: AlbumsView(search: search)
         case .songs: ItemsTable(items: state.copy.items(of: .music), search: search, kind: .music)
+        case .media(.tvShow): TVShowsView(search: search)
         case .media(let k): ItemsTable(items: state.copy.items(of: k), search: search, kind: k)
         case .playlist(let id): PlaylistView(id: id)
         case .history: HistoryView()
@@ -181,6 +182,11 @@ struct ContentView: View {
                    text: "Автоперевірка виправила теги в \(state.autoPolished) трек(ах): гості перенесені в назви, написання вирівняне.") {
                 Button("Скасувати") { state.undo(); state.autoPolished = 0 }
                 Button { state.autoPolished = 0 } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+            }
+        }
+        if let note = state.lyricsNote, state.section != .add && state.section != .history {
+            Banner(icon: "text.quote", tint: .accentColor, text: note) {
+                Button { state.lyricsNote = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
             }
         }
     }

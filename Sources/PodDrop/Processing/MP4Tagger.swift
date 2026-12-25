@@ -32,6 +32,38 @@ enum MP4Tagger {
         guard let moov = top.first(where: { $0.type == "moov" }) else { throw TagError.noMoov }
 
         let ilst = buildIlst(tags: tags, cover: cover, kind: kind)
+        try writeIlst(ilst, data: data, moov: moov, to: url)
+    }
+
+    /// Записує або міняє лише текст пісні (©lyr), решту тегів файлу не чіпає.
+    static func setLyrics(_ lyrics: String, in url: URL) throws {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let top = parseBoxes(data, from: 0, to: data.count)
+        guard top.contains(where: { $0.type == "ftyp" }) else { throw TagError.notMP4 }
+        guard let moov = top.first(where: { $0.type == "moov" }) else { throw TagError.noMoov }
+        let lyr = "\u{A9}lyr"
+        var items = Data()
+        for b in existingIlstItems(data, moov: moov) where b.type != lyr {
+            items.append(data.subdata(in: b.start..<b.end))
+        }
+        if let t = text(lyr, lyrics) { items.append(t) }
+        try writeIlst(box("ilst", items), data: data, moov: moov, to: url)
+    }
+
+    /// Атоми всередині наявного moov/udta/meta/ilst.
+    static func existingIlstItems(_ data: Data, moov: Box) -> [Box] {
+        for udta in parseBoxes(data, from: moov.payloadStart, to: moov.end) where udta.type == "udta" {
+            for meta in parseBoxes(data, from: udta.payloadStart, to: udta.end) where meta.type == "meta" {
+                // meta — «повний» атом: 4 байти версії/прапорців перед дітьми.
+                for ilst in parseBoxes(data, from: meta.payloadStart + 4, to: meta.end) where ilst.type == "ilst" {
+                    return parseBoxes(data, from: ilst.payloadStart, to: ilst.end)
+                }
+            }
+        }
+        return []
+    }
+
+    static func writeIlst(_ ilst: Data, data: Data, moov: Box, to url: URL) throws {
         var newMoov = rebuildMoov(data: data, moov: moov, ilst: ilst)
         let delta = newMoov.count - moov.size
         if delta != 0 {

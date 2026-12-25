@@ -96,6 +96,8 @@ extension AppState {
         item.samplerate = t.samplerate
         item.artworkID = t.artworkID
         item.hasArtwork = t.hasArtwork != 0
+        item.ipodPath = t.path.isEmpty ? nil : t.path
+        item.hasLyrics = (t.lyrics ?? 0) != 0
         if let ta = t.timeAdded, ta > 0 { item.addedAt = Date(timeIntervalSince1970: TimeInterval(ta)) }
         return item
     }
@@ -116,6 +118,7 @@ extension AppState {
                     fresh.state = o.state
                     fresh.newCoverFile = o.newCoverFile
                     fresh.removeCover = o.removeCover
+                    fresh.lyricsPending = o.lyricsPending
                 }
             }
             items.append(fresh)
@@ -515,6 +518,7 @@ extension AppState {
         plan.backupDir = Self.newBackupDir(copy).path
         var skipped: [String] = []
         var duplicates: [String] = []
+        var lyricsFailed: [String] = []
         for item in copy.items {
             switch item.state {
             case .synced:
@@ -522,7 +526,21 @@ extension AppState {
             case .deleted:
                 if let d = item.dbid { plan.add("delete:\(d)", [("removeFile", "1")]) }
             case .modified:
-                if let d = item.dbid { plan.add("update:\(d)", PodSync.tagFields(item.tags, kind: item.kind) + coverFields(item)) }
+                guard let d = item.dbid else { break }
+                var fields = PodSync.tagFields(item.tags, kind: item.kind) + coverFields(item)
+                if item.lyricsPending == true, let p = item.ipodPath {
+                    do {
+                        let file = LyricsWriter.fileOnIPod(p, mount: mount)
+                        try LyricsWriter.write(item.tags.lyrics, to: file)
+                        fields.append(("lyricsFlag", item.tags.lyrics.trimmed.isEmpty ? "0" : "1"))
+                        if let sz = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber {
+                            fields.append(("fileSize", sz.stringValue))
+                        }
+                    } catch {
+                        lyricsFailed.append("\(item.displayTitle) (\(error.localizedDescription))")
+                    }
+                }
+                plan.add("update:\(d)", fields)
             case .added:
                 guard let f = item.localFile, FileManager.default.fileExists(atPath: f) else {
                     skipped.append(item.displayTitle)
@@ -534,6 +552,7 @@ extension AppState {
                                                   ("samplecount", String(item.samplecount))]
                 fields += PodSync.tagFields(item.tags, kind: item.kind)
                 fields += coverFields(item)
+                if !item.tags.lyrics.isEmpty { fields.append(("lyricsFlag", "1")) }
                 plan.add("add:\(item.id)", fields)
             }
         }
@@ -585,6 +604,7 @@ extension AppState {
                 if let c = copy.items[i].newCoverFile { copy.items[i].coverFile = c }
                 copy.items[i].newCoverFile = nil
                 copy.items[i].removeCover = false
+                copy.items[i].lyricsPending = nil
             }
             saveCopy()
             await readIPod()
@@ -602,6 +622,10 @@ extension AppState {
             let summary = "iPod синхронізовано: " + (parts.isEmpty ? "без змін" : parts.joined(separator: ", ")) + "."
             log(summary)
             for e in res.errors { log(e, error: true) }
+            if !lyricsFailed.isEmpty {
+                log("Тексти не записано: \(lyricsFailed.joined(separator: ", ")).", error: true)
+                lyricsNote = "Не вдалося записати тексти для \(lyricsFailed.count) пісень. Подробиці в «Історії»."
+            }
             if !skipped.isEmpty { log("Пропущено (немає файлу на Маку): \(skipped.joined(separator: ", ")).", error: true) }
             notify("PodDrop", summary + (res.errors.isEmpty ? "" : " Є зауваження в «Історії»."))
             if !res.errors.isEmpty { alert = summary + "\n\n" + res.errors.prefix(5).joined(separator: "\n") }
@@ -640,5 +664,69 @@ extension AppState {
         } catch {
             fail("Не вдалося перевірити файли: \(error.localizedDescription)")
         }
+    }
+}
+
+// MARK: - Тексти пісень для того, що вже на iPod
+
+extension AppState {
+    /// Текст, введений чи знайдений вручну в «Інформації».
+    func setLyrics(_ id: String, _ text: String) {
+        guard let i = copy.index(id) else { return }
+        pushUndo("Текст пісні")
+        copy.items[i].tags.lyrics = text
+        switch copy.items[i].state {
+        case .added:
+            if let f = copy.items[i].localFile { try? LyricsWriter.write(text, to: URL(fileURLWithPath: f)) }
+        case .synced, .modified:
+            copy.items[i].lyricsPending = true
+            copy.items[i].state = .modified
+        case .deleted: break
+        }
+        saveCopy()
+    }
+
+    /// «Знайти тексти»: підтягує тексти для вибраних пісень без тексту; вони запишуться на iPod при синхронізації.
+    func findLyrics(_ ids: [String], force: Bool = false) async {
+        let targets = ids.compactMap { copy.item($0) }.filter { item in
+            item.kind == .music && item.state != .deleted &&
+            (force || (item.tags.lyrics.isEmpty && item.hasLyrics != true))
+        }
+        guard !targets.isEmpty else {
+            lyricsNote = "У цих пісень тексти вже є."
+            return
+        }
+        pushUndo("Тексти пісень")
+        var found = 0
+        for (n, item) in targets.enumerated() {
+            busy = "Шукаю тексти… \(n + 1) з \(targets.count)"
+            progress = Double(n) / Double(targets.count)
+            let plainTitle = item.tags.title.replacingOccurrences(of: #"\s*\((feat|ft)\.?[^)]*\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+            let artist = item.tags.albumArtist.isEmpty ? item.tags.artist : item.tags.albumArtist
+            var text = await Lyrics.find(artist: item.tags.artist, title: plainTitle, album: item.tags.album, duration: item.duration)
+            if text == nil, artist != item.tags.artist {
+                text = await Lyrics.find(artist: artist, title: plainTitle, album: item.tags.album, duration: item.duration)
+            }
+            guard let text, let i = copy.index(item.id) else { continue }
+            copy.items[i].tags.lyrics = text
+            switch copy.items[i].state {
+            case .added:
+                if let f = copy.items[i].localFile { try? LyricsWriter.write(text, to: URL(fileURLWithPath: f)) }
+            case .synced, .modified:
+                copy.items[i].lyricsPending = true
+                copy.items[i].state = .modified
+            case .deleted:
+                break
+            }
+            found += 1
+        }
+        busy = nil
+        progress = nil
+        saveCopy()
+        let missed = targets.count - found
+        lyricsNote = found == 0
+            ? "Текстів не знайдено ні для однієї з \(targets.count) пісень."
+            : "Знайдено тексти: \(found) з \(targets.count)." + (missed > 0 ? " Для \(missed) текстів немає в базі." : "") + " Вони запишуться на iPod при синхронізації."
+        log("Тексти: знайдено \(found) з \(targets.count).")
     }
 }

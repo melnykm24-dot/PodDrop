@@ -136,6 +136,10 @@ struct ItemsTable: View {
             Button("Знайти теги в інтернеті…") {
                 sourcesFor = picked.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) }
             }
+            Button(picked.count == 1 ? "Знайти текст" : "Знайти тексти") {
+                // Для однієї пісні шукаємо навіть якщо текст уже є (можна замінити неправильний).
+                Task { await state.findLyrics(ids, force: picked.count == 1) }
+            }
         }
         Button("Обкладинка…") { if let d = AppState.pickImage() { state.setCover(ids, data: d) } }
         if picked.contains(where: { $0.coverFile != nil }) {
@@ -239,6 +243,7 @@ struct AlbumCell: View {
             Button("Знайти теги в інтернеті…") {
                 sources = album.itemIDs.compactMap { state.copy.item($0) }.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) }
             }
+            Button("Знайти тексти") { Task { await state.findLyrics(album.itemIDs) } }
             Menu("Додати в плейлист") {
                 Button("Новий плейлист з альбому") { state.newPlaylist(name: album.title, with: album.itemIDs) }
                 ForEach(state.copy.playlists.filter { !$0.deleted }) { p in Button(p.name) { state.addToPlaylist(p.id, album.itemIDs) } }
@@ -294,6 +299,10 @@ struct AlbumDetail: View {
                     Button { sources = album.itemIDs.compactMap { state.copy.item($0) }.map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.duration) } } label: {
                         Label("Знайти теги в інтернеті…", systemImage: "magnifyingglass")
                     }
+                    Button { Task { await state.findLyrics(album.itemIDs) } } label: {
+                        Label("Знайти тексти", systemImage: "text.quote")
+                    }
+                    .disabled(state.busy != nil)
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
@@ -538,6 +547,9 @@ struct InfoSheet: View {
     @State private var originalCompilation: Bool?
     @State private var newCover: Data?
     @State private var kind: MediaKind = .music
+    @State private var lyrics = ""
+    @State private var originalLyrics = ""
+    @State private var searchingLyrics = false
 
     let mixed = "‹різні›"
     var items: [LibItem] { ids.compactMap { state.copy.item($0) } }
@@ -606,6 +618,27 @@ struct InfoSheet: View {
                         }
                         typeRows
                     }
+                }
+            }
+            if items.count == 1, kind == .music {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Текст пісні").foregroundStyle(.secondary)
+                        Spacer()
+                        Button(searchingLyrics ? "Шукаю…" : "Знайти текст") {
+                            guard let i = items.first else { return }
+                            searchingLyrics = true
+                            Task {
+                                let plain = i.tags.title.replacingOccurrences(of: #"\s*\((feat|ft)\.?[^)]*\)"#, with: "", options: [.regularExpression, .caseInsensitive])
+                                if let t = await Lyrics.find(artist: i.tags.artist, title: plain, album: i.tags.album, duration: i.duration) { lyrics = t }
+                                else { state.lyricsNote = "Тексту для «\(i.displayTitle)» не знайдено." }
+                                searchingLyrics = false
+                            }
+                        }
+                        .buttonStyle(.link).disabled(searchingLyrics)
+                    }
+                    TextEditor(text: $lyrics).font(.callout).frame(height: 110)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
                 }
             }
             Text("Знаки, фіти й однакове написання перевіряються автоматично після збереження.")
@@ -680,6 +713,17 @@ struct InfoSheet: View {
         let cs = Set(list.map(\.tags.compilation))
         compilation = cs.count == 1 ? cs.first : nil
         originalCompilation = compilation
+        if list.count == 1, let i = list.first {
+            lyrics = i.tags.lyrics
+            originalLyrics = lyrics
+            // Текст лежить у самому файлі на iPod: дочитуємо його, щоб показати.
+            if lyrics.isEmpty, i.hasLyrics == true, let p = i.ipodPath, let m = state.iPodMount {
+                Task {
+                    let t = await TagReader.read(LyricsWriter.fileOnIPod(p, mount: m)).tags.lyrics
+                    if lyrics.isEmpty { lyrics = t; originalLyrics = t }
+                }
+            }
+        }
     }
 
     func save() {
@@ -698,6 +742,7 @@ struct InfoSheet: View {
         }
         if let k = items.first?.kind, kind != k { state.setKind(ids, kind) }
         if let d = newCover { state.setCover(ids, data: d, wholeAlbum: items.count == 1) }
+        if items.count == 1, lyrics != originalLyrics, let id = ids.first { state.setLyrics(id, lyrics) }
     }
 }
 
@@ -780,5 +825,107 @@ extension AppState {
         saveCopy()
         if let cover { setCover(Array(result.keys), data: cover) }
         if let first = result.keys.first { keepOpenedAlbum(containing: first) }
+    }
+}
+
+// MARK: - ТВ-шоу: шоу → сезон → серії, як на iPod
+
+struct TVShowsView: View {
+    @EnvironmentObject var state: AppState
+    var search: String = ""
+
+    var episodes: [LibItem] { state.copy.items(of: .tvShow) }
+
+    static func showName(_ i: LibItem) -> String {
+        let s = i.tags.tvShow.trimmed
+        return s.isEmpty ? "Без назви серіалу" : s
+    }
+
+    var shows: [(name: String, items: [LibItem])] {
+        let k = search.normalizedKey
+        let groups = Dictionary(grouping: episodes, by: Self.showName)
+        return groups.map { ($0.key, $0.value) }
+            .filter { k.isEmpty || $0.name.normalizedKey.contains(k) || $0.items.contains { $0.tags.title.normalizedKey.contains(k) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        if let name = state.openedAlbum {
+            TVShowDetail(name: name, items: episodes.filter { Self.showName($0) == name })
+        } else {
+            List(shows, id: \.name) { show in
+                HStack(spacing: 12) {
+                    CoverView(path: show.items.first(where: { $0.coverFile != nil })?.coverFile, size: 60, corner: 4)
+                        .frame(width: 40, height: 60).clipped()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(show.name).font(.headline).lineLimit(1)
+                        let seasons = Set(show.items.map(\.tags.season)).count
+                        Text("\(seasons) \(Self.seasonWord(seasons)) · \(show.items.count) \(Self.episodeWord(show.items.count))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+                .onTapGesture { state.openedAlbum = show.name }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .overlay {
+                if shows.isEmpty {
+                    Text("Серіалів немає. Закинь серії у вкладці «Додати», вкажи серіал, сезон і серію.")
+                        .foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                }
+            }
+        }
+    }
+
+    static func seasonWord(_ n: Int) -> String { Fmt.plural(n, "сезон", "сезони", "сезонів") }
+    static func episodeWord(_ n: Int) -> String { Fmt.plural(n, "серія", "серії", "серій") }
+}
+
+struct TVShowDetail: View {
+    @EnvironmentObject var state: AppState
+    let name: String
+    let items: [LibItem]
+    @State private var season: Int? = nil
+    @State private var infoFor: [String] = []
+
+    var seasons: [Int] { Array(Set(items.map(\.tags.season))).sorted() }
+    var shown: [LibItem] {
+        items.filter { season == nil || $0.tags.season == season }
+            .sorted { ($0.tags.season, $0.tags.episode, $0.tags.title) < ($1.tags.season, $1.tags.episode, $1.tags.title) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { state.openedAlbum = nil } label: { Label("Усі серіали", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                .buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+                .padding(.horizontal, 20).padding(.top, 10)
+            HStack(alignment: .top, spacing: 18) {
+                CoverView(path: items.first(where: { $0.coverFile != nil })?.coverFile, size: 150, corner: 6)
+                    .frame(width: 100, height: 150).clipped()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).font(.largeTitle.bold()).lineLimit(2)
+                    Text("\(seasons.count) \(TVShowsView.seasonWord(seasons.count)) · \(items.count) \(TVShowsView.episodeWord(items.count))")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if seasons.count > 1 {
+                        Picker("", selection: $season) {
+                            Text("Усі сезони").tag(Int?.none)
+                            ForEach(seasons, id: \.self) { s in Text(s > 0 ? "Сезон \(s)" : "Без сезону").tag(Int?.some(s)) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
+                    }
+                }
+                Spacer()
+                Button { infoFor = items.map(\.id) } label: { Label("Редагувати серіал…", systemImage: "pencil") }
+            }
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
+            Divider()
+            ItemsTable(items: shown, kind: .tvShow, keepOrder: true)
+        }
+        .sheet(isPresented: Binding(get: { !infoFor.isEmpty }, set: { if !$0 { infoFor = [] } })) {
+            InfoSheet(ids: infoFor)
+        }
     }
 }

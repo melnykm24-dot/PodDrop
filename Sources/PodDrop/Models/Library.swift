@@ -35,6 +35,12 @@ struct LibItem: Codable, Identifiable, Hashable {
     var addedAt: Date = Date()
     /// Чим упізнано, якщо додано через PodDrop (для інформації).
     var note: String?
+    /// Шлях до файлу на iPod (з бази), щоб дописати текст прямо у файл.
+    var ipodPath: String?
+    /// На iPod у треку вже є текст.
+    var hasLyrics: Bool?
+    /// Знайдено новий текст, який треба записати на iPod при синхронізації.
+    var lyricsPending: Bool?
 
     var duration: Double { Double(lengthMs) / 1000 }
     var isPending: Bool { state != .synced }
