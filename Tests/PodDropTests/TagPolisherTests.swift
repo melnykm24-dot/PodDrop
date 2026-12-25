@@ -123,6 +123,20 @@ final class TagPolisherTests: XCTestCase {
         check("Show Episode 4 Title", "Show", 0, 4, "Title")
     }
 
+    func testFolderParsing() {
+        var f = TagCleaner.parseFolder("AC-DC - Back in Black (1980) [FLAC 24-96 Vinyl]")
+        XCTAssertEqual(f.artist, "AC-DC"); XCTAssertEqual(f.album, "Back in Black"); XCTAssertEqual(f.year, "1980")
+        XCTAssertEqual(f.editions, ["Vinyl"])
+        f = TagCleaner.parseFolder("AC:DC Back in Black 1980 FLAC Vinyl")
+        XCTAssertEqual(f.artist, ""); XCTAssertEqual(f.album, "AC/DC Back in Black"); XCTAssertEqual(f.year, "1980")
+        f = TagCleaner.parseFolder("Pink Floyd - The Dark Side of the Moon (1973) [SACD]")
+        XCTAssertEqual(f.album, "The Dark Side of the Moon"); XCTAssertEqual(f.editions, ["SACD"])
+        f = TagCleaner.parseFolder("Queen - Live at Wembley (Live) [1986] MP3 320")
+        XCTAssertEqual(f.album, "Live at Wembley (Live)"); XCTAssertEqual(f.year, "1986")
+        f = TagCleaner.parseFolder("Океан Ельзи - Земля (2013)")
+        XCTAssertEqual(f.artist, "Океан Ельзи"); XCTAssertEqual(f.album, "Земля")
+    }
+
     func testMovieParsing() {
         func check(_ name: String, _ title: String, _ year: String, line: UInt = #line) {
             let r = TagCleaner.parseMovie(name)

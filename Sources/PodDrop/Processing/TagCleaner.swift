@@ -308,7 +308,7 @@ enum TagCleaner {
             }
         }
         // Вільні технічні слова без дужок.
-        n = n.replacingOccurrences(of: #"(?i)(?<!\w)((19|20)\d{2}|flac|mp3|alac|aac|wav|ape|hi-?res|lossless|\d{2}[- ]?bit|\d{2}[-/]\d{2,3}(khz)?|khz|vinyl[- ]?rip|vinyl|винил|вініл|lp|cd|web|sacd|remaster(ed)?|deluxe)(?!\w)"#, with: " ", options: .regularExpression)
+        n = n.replacingOccurrences(of: #"(?i)(?<!\w)((19|20)\d{2}|flac|mp3|alac|aac|wav|ape|hi-?res|lossless|\d{2}[- ]?bit|\d{2}[-/]\d{2,3}(khz)?|khz|vinyl[- ]?rip|vinyl|винил|вініл|lp|cd|web|sacd|remaster(ed)?|deluxe|320|256|v0)(?!\w)"#, with: " ", options: .regularExpression)
         n = n.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
         let parts = n
         for sep in [" - ", " – ", " — "] {
