@@ -3,29 +3,38 @@ import SwiftUI
 import AppKit
 import UserNotifications
 
-enum AppSection: String, CaseIterable, Identifiable {
-    case importer, editor, queue, compilations, ipod, history
-    var id: String { rawValue }
+/// Розділи бокової панелі (як меню iPod).
+enum AppSection: Hashable {
+    case add
+    case artists, albums, songs
+    case media(MediaKind)
+    case playlist(UUID)
+    case history
+
     var title: String {
         switch self {
-        case .importer: return "Закинути"
-        case .editor: return "Редактор"
-        case .queue: return "Черга"
-        case .compilations: return "Збірки"
-        case .ipod: return "iPod"
+        case .add: return "Додати"
+        case .artists: return "Виконавці"
+        case .albums: return "Альбоми"
+        case .songs: return "Пісні"
+        case .media(let k): return k.sectionTitle
+        case .playlist: return "Плейлист"
         case .history: return "Історія"
         }
     }
     var icon: String {
         switch self {
-        case .importer: return "square.and.arrow.down.on.square"
-        case .editor: return "tablecells"
-        case .queue: return "tray.full"
-        case .compilations: return "square.stack"
-        case .ipod: return "ipod"
+        case .add: return "plus.circle"
+        case .artists: return "music.mic"
+        case .albums: return "square.stack"
+        case .songs: return "music.note"
+        case .media(let k): return k.icon
+        case .playlist: return "music.note.list"
         case .history: return "clock.arrow.circlepath"
         }
     }
+    /// Розділи для меню «Перейти» з гарячими клавішами ⌘1…⌘9.
+    static let shortcuts: [AppSection] = [.add, .artists, .albums, .songs, .media(.video), .media(.tvShow), .media(.podcast), .media(.audiobook), .history]
 }
 
 /// Центральний стан програми.
@@ -34,39 +43,40 @@ final class AppState: ObservableObject {
     static let shared = AppState()
 
     @Published var db: DatabaseContents
+    /// Повна копія iPod на Маку (видно й без iPod).
+    @Published var copy: IPodCopy
     @Published var groups: [ImportGroup] = []
-    @Published var section: AppSection = .importer
+    @Published var section: AppSection = .albums
     @Published var busy: String?            // що зараз робиться (показується внизу)
     @Published var progress: Double?
-    @Published var iPodName: String?
-    /// Диск iPod (видно завжди, навіть коли «Музика» не віддає iPod програмі).
-    @Published var iPodDisk: URL?
-    /// Плейлист для перетягування готовий, чекаємо, поки треки з'являться на iPod.
-    @Published var transferPending = false
-    var lastDBRead: Date?
-    /// Остання помилка «Музики» при пошуку iPod (наприклад, немає дозволу).
-    @Published var musicError: String?
-    @Published var iPodDiagnostics: String?
+    /// Підключений iPod (диск).
+    @Published var iPodMount: URL?
+    /// Чому не вдалося прочитати чи записати iPod (показується у вкладці iPod).
+    @Published var deviceError: String?
     @Published var alert: String?
     @Published var isAnalyzing = false
     @Published var isProcessing = false
     @Published var isSyncing = false
-    @Published var pendingNewCompilation = false
+    /// Пропозиції автоперевірки для вже наявної бібліотеки iPod (id → нові теги).
+    @Published var polishSuggestions: [String: TrackTags] = [:]
+    /// Стан до останніх змін (кнопка «Скасувати», ⌘Z).
+    @Published var undoStack: [IPodCopy] = []
+    @Published var askQuitMusic = false
     /// Нова версія вже лежить у «Програмах», а працює ще стара — треба перезапустити.
     @Published var newerVersionInstalled: String?
     /// Дія SwiftUI, що відкриває головне вікно (запам'ятовується, коли вікно з'являється).
     var openMainWindow: (() -> Void)?
+    var lastUndoLabel: String?
 
-    var iPodConnected: Bool { iPodName != nil || iPodDisk != nil }
-    /// Чи можна змінювати iPod з програми (через «Музику»).
-    var canEditIPod: Bool { iPodName != nil }
+    var iPodConnected: Bool { iPodMount != nil }
     let store = Database()
-    var monitor: IPodMonitor?
 
     init() {
         Pref.registerDefaults()
         db = store.load()
+        copy = store.loadCopy()
         Paths.cleanTemp()
+        if copy.items.isEmpty { section = .add }
     }
 
     static var versionString: String {
@@ -77,32 +87,31 @@ final class AppState: ObservableObject {
 
     func start() {
         log("PodDrop запущено (\(Self.versionString)).")
-        monitor = IPodMonitor { [weak self] name in
-            Task { @MainActor in await self?.iPodChanged(name) }
-        }
-        // Диск iPod: перевіряємо раз на 5 секунд; якщо база на iPod змінилась (після перетягування) — перечитуємо.
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                let vol = IPodMonitor.iPodVolume()
-                if vol != self.iPodDisk { await self.iPodDiskChanged(vol) }
-                if let vol, self.iPodName == nil, let m = IPodDatabase.modificationDate(vol), m != self.lastDBRead, !self.isSyncing {
-                    if self.transferPending { await self.verifyManualTransfer() } else { await self.refreshIPod() }
-                }
+        let nc = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.checkMount() }
             }
         }
-        monitor?.start()
-        // Одразу просимо дозвіл керувати «Музикою», щоб запит macOS з'явився від PodDrop, а не мовчки відмовив.
-        if IPodMonitor.musicRunning || IPodMonitor.iPodVolumeMounted() {
-            Task.detached { _ = MusicBridge.automationPermission(ask: true) }
+        Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkMount() }
         }
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkInstalledVersion() }
         }
+        checkMount()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
+    func checkMount() {
+        let now = PodSync.mountedIPod()
+        guard now != iPodMount else { return }
+        iPodMount = now
+        Task { await iPodMountChanged() }
+    }
+
     func save() { store.save(db) }
+    func saveCopy() { store.saveCopy(copy) }
 
     func checkInstalledVersion() {
         let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
@@ -122,20 +131,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - Похідні дані
-
-    var queued: [TrackRecord] { db.tracks.filter { $0.location == .queued } }
-    var onlyMac: [TrackRecord] { db.tracks.filter { $0.location == .onlyMac } }
-    var queuedSize: Int64 { queued.reduce(0) { $0 + $1.fileSize } }
     var pendingImportSize: Int64 {
         groups.flatMap(\.items).filter { $0.include && !$0.needsDecision }.reduce(0) { $0 + $1.estimatedSize }
-    }
-
-    func record(_ id: UUID) -> TrackRecord? { db.tracks.first { $0.id == id } }
-
-    func update(_ id: UUID, _ change: (inout TrackRecord) -> Void) {
-        guard let i = db.tracks.firstIndex(where: { $0.id == id }) else { return }
-        change(&db.tracks[i])
     }
 
     // MARK: - Історія і сповіщення

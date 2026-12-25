@@ -31,34 +31,20 @@ extension AppState {
         }
     }
 
-    /// Обкладинка для вже оброблених треків: для всього альбому, всюди (файл, «Музика», iPod).
-    func setAlbumCover(for recordIDs: [UUID], data: Data) {
-        guard let jpeg = ImageUtil.normalizedCover(data, maxSide: Pref.d.integer(forKey: Pref.coverMaxSize)) else {
-            alert = "Не вдалося відкрити цю картинку."
-            return
-        }
-        let keys = Set(recordIDs.compactMap { record($0) }.map { Self.albumKey($0.tags) })
-        let targets = db.tracks.filter { recordIDs.contains($0.id) || (!$0.tags.album.isEmpty && keys.contains(Self.albumKey($0.tags))) }
-        guard let path = ImageUtil.saveCover(jpeg, name: "album-\(UUID().uuidString)") else { return }
-        for r in targets { update(r.id) { $0.coverFile = path } }
-        // Якщо це моя збірка — у збірки та сама обкладинка.
-        for ci in db.compilations.indices where targets.contains(where: { $0.compilationID == db.compilations[ci].id }) {
-            db.compilations[ci].coverFile = path
-        }
-        save()
-        log("Нова обкладинка для «\(targets.first?.tags.album ?? "")»: \(targets.count) трек(ів).")
-        Task {
-            busy = "Ставлю обкладинку…"
-            for r in targets { await applyTags(r.id) }
-            busy = nil
-            if !iPodConnected, targets.contains(where: { $0.iPodPersistentID != nil }) {
-                notify("PodDrop", "Обкладинка з'явиться на iPod, коли його підключиш.")
+    /// Нові теги з джерела для треків у вікні імпорту (ще до обробки).
+    func applyTagSourceToImport(_ result: [String: TrackTags], cover: Data?) {
+        for gi in groups.indices {
+            for ii in groups[gi].items.indices {
+                let id = groups[gi].items[ii].id.uuidString
+                guard let t = result[id] else { continue }
+                let lyrics = groups[gi].items[ii].tags.lyrics
+                groups[gi].items[ii].tags = t
+                if !lyrics.isEmpty { groups[gi].items[ii].tags.lyrics = lyrics }
+                if let cover { groups[gi].items[ii].cover = cover }
+                groups[gi].items[ii].recognizedBy = "вручну з джерела"
+                groups[gi].items[ii].recognitionNote = nil
             }
         }
-    }
-
-    func chooseAlbumCover(for recordIDs: [UUID]) {
-        if let d = Self.pickImage() { setAlbumCover(for: recordIDs, data: d) }
     }
 }
 

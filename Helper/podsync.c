@@ -5,6 +5,7 @@
  *   podsync covers  MOUNT OUTDIR [SIZE]  → PNG-обкладинки (одна на зображення), JSON {dbid: файл}
  *   podsync apply   MOUNT PLAN.ini       → додати / змінити / видалити / плейлисти, записати базу
  *   podsync restore MOUNT BACKUPDIR      → повернути базу з копії
+ *   podsync orphans MOUNT [--remove]     → файли на iPod, яких немає в базі
  *   podsync init    MOUNT MODEL NAME [GUID] → створити порожній iPod (для тестів)
  *
  * Відповідь завжди одним JSON-об'єктом у stdout: {"ok":true,...} або {"ok":false,"error":"..."}.
@@ -158,6 +159,11 @@ static void track_json(GString *s, Itdb_Track *t) {
     kv_str(s, "filetype", t->filetype, TRUE);
     kv_str(s, "path", t->ipod_path, TRUE);
     kv_str(s, "media", media_name(t->mediatype), TRUE);
+    kv_str(s, "tvShow", t->tvshow, TRUE);
+    kv_str(s, "tvEpisode", t->tvepisode, TRUE);
+    kv_int(s, "season", t->season_nr, TRUE);
+    kv_int(s, "episode", t->episode_nr, TRUE);
+    kv_int(s, "timeAdded", (gint64)t->time_added, TRUE);
     kv_int(s, "year", t->year, TRUE);
     kv_int(s, "track", t->track_nr, TRUE);
     kv_int(s, "trackCount", t->tracks, TRUE);
@@ -368,6 +374,10 @@ static void apply_fields(Itdb_Track *t, GKeyFile *kf, const char *g) {
     set_str(&t->sort_albumartist, kf, g, "sortAlbumArtist");
     set_str(&t->sort_album, kf, g, "sortAlbum");
     set_str(&t->sort_title, kf, g, "sortTitle");
+    set_str(&t->tvshow, kf, g, "tvShow");
+    set_str(&t->tvepisode, kf, g, "tvEpisode");
+    if (kf_has(kf, g, "season")) t->season_nr = (guint32)kf_int(kf, g, "season", 0);
+    if (kf_has(kf, g, "episode")) t->episode_nr = (guint32)kf_int(kf, g, "episode", 0);
     if (kf_has(kf, g, "year")) t->year = (gint32)kf_int(kf, g, "year", 0);
     if (kf_has(kf, g, "track")) t->track_nr = (gint32)kf_int(kf, g, "track", 0);
     if (kf_has(kf, g, "trackCount")) t->tracks = (gint32)kf_int(kf, g, "trackCount", 0);
@@ -567,19 +577,21 @@ static int cmd_apply(const char *mp, const char *planPath) {
         g_free(file);
         nAdd++;
     }
-    /* 4. Плейлисти: повний бажаний склад. */
+    /* 4. Плейлисти: повний бажаний склад. Назва — у ключі name, наявний плейлист шукаємо за match. */
     for (gsize i = 0; i < ng; i++) {
         if (!g_str_has_prefix(groups[i], "playlist:")) continue;
-        const char *name = groups[i] + 9;
-        Itdb_Playlist *pl = itdb_playlist_by_name(db, (gchar *)name);
-        if (pl && (itdb_playlist_is_mpl(pl) || itdb_playlist_is_podcasts(pl))) continue;
+        gchar *name = kf_get(kf, groups[i], "name");
+        gchar *match = kf_get(kf, groups[i], "match");
+        if (!name || !*name) { g_free(name); g_free(match); continue; }
+        Itdb_Playlist *pl = itdb_playlist_by_name(db, (match && *match) ? match : name);
+        if (pl && (itdb_playlist_is_mpl(pl) || itdb_playlist_is_podcasts(pl))) { g_free(name); g_free(match); continue; }
         if (kf_int(kf, groups[i], "delete", 0)) {
             if (pl) { itdb_playlist_remove(pl); nPl++; }
+            g_free(name); g_free(match);
             continue;
         }
         if (!pl) { pl = itdb_playlist_new(name, FALSE); itdb_playlist_add(db, pl, -1); }
-        gchar *nn = kf_get(kf, groups[i], "rename");
-        if (nn && *nn) { g_free(pl->name); pl->name = nn; } else g_free(nn);
+        else if (g_strcmp0(pl->name, name) != 0) { g_free(pl->name); pl->name = g_strdup(name); }
         if (kf_has(kf, groups[i], "items")) {
             /* Очищаємо і заповнюємо в заданому порядку. */
             while (pl->members) itdb_playlist_remove_track(pl, pl->members->data);
@@ -593,6 +605,7 @@ static int cmd_apply(const char *mp, const char *planPath) {
             }
             g_strfreev(items);
         }
+        g_free(name); g_free(match);
         nPl++;
     }
     g_strfreev(groups);
@@ -617,6 +630,51 @@ static int cmd_apply(const char *mp, const char *planPath) {
     g_free(bdir);
     itdb_free(db);
     g_key_file_free(kf);
+    return 0;
+}
+
+/* ---------- orphans: файли на iPod, яких немає в базі (після обірваного запису) ---------- */
+
+static int cmd_orphans(const char *mp, gboolean removeThem) {
+    Itdb_iTunesDB *db = open_db(mp);
+    if (!db) return 1;
+    GHashTable *known = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (GList *l = db->tracks; l; l = l->next) {
+        gchar *f = itdb_filename_on_ipod(l->data);
+        if (f) g_hash_table_add(known, f);
+    }
+    gchar *music = itdb_get_music_dir(mp);
+    GString *s = out;
+    g_string_append(s, "{\"ok\":true,\"files\":[");
+    gboolean first = TRUE;
+    gint64 total = 0;
+    GDir *top = music ? g_dir_open(music, 0, NULL) : NULL;
+    const char *fd;
+    while (top && (fd = g_dir_read_name(top))) {
+        gchar *sub = g_build_filename(music, fd, NULL);
+        GDir *d = g_dir_open(sub, 0, NULL);
+        const char *fn;
+        while (d && (fn = g_dir_read_name(d))) {
+            gchar *path = g_build_filename(sub, fn, NULL);
+            if (fn[0] != '.' && g_file_test(path, G_FILE_TEST_IS_REGULAR) && !g_hash_table_contains(known, path)) {
+                struct stat st;
+                gint64 size = g_stat(path, &st) == 0 ? st.st_size : 0;
+                total += size;
+                if (!first) g_string_append_c(s, ',');
+                first = FALSE;
+                js_str(s, path);
+                if (removeThem) g_unlink(path);
+            }
+            g_free(path);
+        }
+        if (d) g_dir_close(d);
+        g_free(sub);
+    }
+    if (top) g_dir_close(top);
+    g_string_append_printf(s, "],\"bytes\":%" G_GINT64_FORMAT ",\"removed\":%s}\n", total, removeThem ? "true" : "false");
+    g_free(music);
+    g_hash_table_destroy(known);
+    itdb_free(db);
     return 0;
 }
 
@@ -650,6 +708,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(cmd, "covers") && argc >= 4) r = cmd_covers(mp, argv[3], argc >= 5 ? atoi(argv[4]) : 300);
     else if (!strcmp(cmd, "apply") && argc >= 4) r = cmd_apply(mp, argv[3]);
     else if (!strcmp(cmd, "restore") && argc >= 4) r = cmd_restore(mp, argv[3]);
+    else if (!strcmp(cmd, "orphans")) r = cmd_orphans(mp, argc >= 4 && !strcmp(argv[3], "--remove"));
     else if (!strcmp(cmd, "init") && argc >= 5) r = cmd_init(mp, argv[3], argv[4], argc >= 6 ? argv[5] : NULL);
     else r = fail("Невідома команда: %s", cmd);
     if (r == 0) fputs(out->str, stdout);

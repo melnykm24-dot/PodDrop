@@ -30,8 +30,8 @@ struct ImportView: View {
                 Spacer()
                 VStack(spacing: 6) {
                     Text("Поки нічого не кинуто").foregroundStyle(.secondary)
-                    if !state.queued.isEmpty {
-                        Text("У черзі на iPod: \(state.queued.count) трек(ів)").font(.caption).foregroundStyle(.secondary)
+                    if state.copy.hasPendingChanges {
+                        Text("Чекають синхронізації з iPod: \(state.copy.pendingCount)").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -48,10 +48,10 @@ struct ImportView: View {
                                     .contextMenu {
                                         Button("Змінити теги…") { editing = EditTarget(group: group.id, item: item.id) }
                                         Button("Вибрати видання (джерела тегів)…") {
-                                            sourcesFor = [TagTarget(id: item.id, tags: item.tags, duration: item.info?.duration ?? 0)]
+                                            sourcesFor = [TagTarget(id: item.id.uuidString, tags: item.tags, duration: item.info?.duration ?? 0)]
                                         }
                                         Button("Джерела тегів для всієї групи…") {
-                                            sourcesFor = group.items.filter(\.include).map { TagTarget(id: $0.id, tags: $0.tags, duration: $0.info?.duration ?? 0) }
+                                            sourcesFor = group.items.filter(\.include).map { TagTarget(id: $0.id.uuidString, tags: $0.tags, duration: $0.info?.duration ?? 0) }
                                         }
                                         Button("Подробиці розпізнавання") {
                                             state.alert = item.diag.isEmpty ? "Подробиць немає." : item.diag.joined(separator: "\n")
@@ -86,7 +86,7 @@ struct ImportView: View {
 
     var footer: some View {
         HStack(alignment: .center, spacing: 16) {
-            SpaceMeter(adding: state.pendingImportSize + state.queuedSize).frame(maxWidth: 420)
+            SpaceMeter(adding: state.pendingImportSize + state.copy.bytesToAdd - state.copy.bytesToFree).frame(maxWidth: 420)
             Spacer()
             let undecided = state.groups.flatMap(\.items).filter { $0.include && $0.needsDecision }.count
             if undecided > 0 {
@@ -98,7 +98,7 @@ struct ImportView: View {
             Button {
                 Task { await state.processAll() }
             } label: {
-                Label(state.iPodConnected ? "Обробити й закинути на iPod" : "Обробити й поставити в чергу", systemImage: "arrow.down.to.line")
+                Label(state.iPodConnected && Pref.d.bool(forKey: Pref.autoSyncOnConnect) ? "Обробити й закинути на iPod" : "Обробити", systemImage: "arrow.down.to.line")
             }
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.borderedProminent)
@@ -120,7 +120,7 @@ struct GroupHeader: View {
                 Picker("", selection: destinationKind) {
                     Text(group.isSingleAlbum ? "Альбомом у бібліотеку" : "Просто в бібліотеку").tag(0)
                     Text("Плейлист").tag(1)
-                    Text("Моя збірка (Cover Flow)").tag(2)
+                    Text("Моя збірка").tag(2)
                 }
                 .labelsHidden()
                 .frame(width: 230)
@@ -239,10 +239,9 @@ struct ImportRow: View {
 
             }
             Picker("", selection: $item.kind) {
-                ForEach(MediaKind.allCases) { Text($0.title).tag($0) }
+                ForEach(MediaKind.allCases.filter { $0.isVideo == item.kind.isVideo }) { Text($0.title).tag($0) }
             }
-            .labelsHidden().frame(width: 120)
-            .disabled(item.kind == .video)
+            .labelsHidden().frame(width: 130)
             statusIcon.frame(width: 20)
         }
         .opacity(item.include ? 1 : 0.5)
@@ -306,9 +305,16 @@ struct TagEditor: View {
                         TextField("Рік", text: $tags.year)
                         TextField("Жанр", text: $tags.genre)
                     }
+                    if kind == .tvShow {
+                        TextField("Серіал", text: $tags.tvShow)
+                        HStack {
+                            TextField("Сезон", value: $tags.season, format: .number)
+                            TextField("Серія", value: $tags.episode, format: .number)
+                        }
+                    }
                     Toggle("Збірка різних виконавців", isOn: $tags.compilation)
                     Toggle("Грати без пауз між треками", isOn: $tags.gapless)
-                    Picker("Тип", selection: $kind) { ForEach(MediaKind.allCases) { Text($0.title).tag($0) } }
+                    Picker("Тип", selection: $kind) { ForEach(MediaKind.allCases.filter { $0.isVideo == kind.isVideo }) { Text($0.title).tag($0) } }
                 }
             }
             Text("Текст пісні").font(.caption).foregroundStyle(.secondary)

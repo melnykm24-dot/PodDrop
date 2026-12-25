@@ -39,7 +39,7 @@ struct DropZone: View {
                 .foregroundStyle(targeted ? Color.accentColor : .secondary)
             Text("Кинь сюди музику, папки, відео чи аудіокниги")
                 .font(.headline)
-            Text("Програма сама впізнає треки, поставить теги й обкладинки і закине на iPod")
+            Text("Програма сама впізнає треки, поставить теги й обкладинки і закине на iPod — без «Музики»")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Вибрати файли…") { state.chooseFiles() }
                 .buttonStyle(.link)
@@ -83,25 +83,26 @@ struct SpaceMeter: View {
     var adding: Int64
 
     var body: some View {
-        if let snap = state.db.lastSnapshot, snap.capacity > 0 {
-            let used = snap.capacity - snap.freeSpace
-            let cap = Double(snap.capacity)
+        if state.copy.capacity > 0 {
+            let cap = Double(state.copy.capacity)
+            let free = state.copy.free
+            let used = state.copy.capacity - free
             VStack(alignment: .leading, spacing: 4) {
                 GeometryReader { geo in
                     HStack(spacing: 0) {
                         Rectangle().fill(Color.accentColor).frame(width: geo.size.width * CGFloat(Double(used) / cap))
-                        Rectangle().fill(adding > snap.freeSpace ? Color.red : Color.orange)
-                            .frame(width: geo.size.width * CGFloat(min(Double(adding), Double(snap.freeSpace)) / cap))
+                        Rectangle().fill(adding > free ? Color.red : Color.orange)
+                            .frame(width: geo.size.width * CGFloat(min(Double(max(adding, 0)), Double(free)) / cap))
                         Rectangle().fill(Color.secondary.opacity(0.2))
                     }
                 }
                 .frame(height: 8)
                 .clipShape(Capsule())
                 HStack {
-                    Text("Вільно на iPod: \(Fmt.bytes(snap.freeSpace))")
-                    if adding > 0 { Text("· додається: \(Fmt.bytes(adding))").foregroundStyle(adding > snap.freeSpace ? .red : .orange) }
+                    Text("Вільно на iPod: \(Fmt.bytes(free))")
+                    if adding > 0 { Text("· додається: \(Fmt.bytes(adding))").foregroundStyle(adding > free ? .red : .orange) }
                     Spacer()
-                    if !state.iPodConnected { Text("дані з \(Fmt.date.string(from: snap.takenAt))").foregroundStyle(.secondary) }
+                    if !state.iPodConnected, let d = state.copy.readAt { Text("дані з \(Fmt.date.string(from: d))").foregroundStyle(.secondary) }
                 }
                 .font(.caption)
             }
@@ -109,23 +110,5 @@ struct SpaceMeter: View {
             Text("Підключи iPod, щоб побачити, скільки на ньому місця.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-    }
-}
-
-struct LocationBadge: View {
-    var location: TrackLocation
-    var info: (text: String, color: Color, icon: String) {
-        switch location {
-        case .onIPod: return ("на iPod", .green, "checkmark.circle.fill")
-        case .onlyMac: return ("тільки на Маку", .blue, "laptopcomputer")
-        case .queued: return ("у черзі", .orange, "clock.fill")
-        case .failed: return ("проблема", .red, "exclamationmark.triangle.fill")
-        }
-    }
-    var body: some View {
-        Label(info.text, systemImage: info.icon)
-            .font(.caption2)
-            .foregroundStyle(info.color)
-            .labelStyle(.titleAndIcon)
     }
 }

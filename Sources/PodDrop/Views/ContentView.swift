@@ -4,45 +4,20 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.openWindow) private var openWindow
+    @State private var search = ""
+    @State private var showPolish = false
+    @State private var renaming: UUID?
+    @State private var renameText = ""
 
     var body: some View {
         NavigationSplitView {
-            List(selection: Binding<AppSection?>(get: { state.section }, set: { if let s = $0 { state.section = s } })) {
-                ForEach(AppSection.allCases) { s in
-                    Label {
-                        HStack {
-                            Text(s.title)
-                            Spacer()
-                            badge(for: s)
-                        }
-                    } icon: {
-                        Image(systemName: s.icon)
-                    }
-                    .tag(s)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-            .safeAreaInset(edge: .bottom) { iPodFooter }
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             VStack(spacing: 0) {
-                if let v = state.newerVersionInstalled {
-                    HStack {
-                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
-                        Text("Встановлено нову версію PodDrop \(v), а працює ще стара. Перезапусти, щоб зміни запрацювали.")
-                        Spacer()
-                        Button("Перезапустити") { state.relaunch() }.buttonStyle(.borderedProminent)
-                    }
-                    .padding(10)
-                    .background(Color.accentColor.opacity(0.1))
-                }
-                switch state.section {
-                case .importer: ImportView()
-                case .editor: EditorView()
-                case .queue: QueueView()
-                case .compilations: CompilationsView()
-                case .ipod: IPodView()
-                case .history: HistoryView()
-                }
+                banners
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let busy = state.busy {
                     Divider()
                     HStack(spacing: 10) {
@@ -54,6 +29,9 @@ struct ContentView: View {
                     .background(.bar)
                 }
             }
+            .navigationTitle(title)
+            .toolbar { toolbar }
+            .searchable(text: $search, placement: .toolbar, prompt: "Пошук")
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             FileDrop.load(providers) { urls in state.importURLs(urls) }
@@ -64,32 +42,219 @@ struct ContentView: View {
         } message: {
             Text(state.alert ?? "")
         }
+        .confirmationDialog("«Музика» відкрита", isPresented: $state.askQuitMusic) {
+            Button("Закрити «Музику» і синхронізувати") { Task { await state.quitMusicAndSync() } }
+            Button("Не зараз", role: .cancel) {}
+        } message: {
+            Text("Поки «Музика» відкрита, вона може перезаписати iPod своєю старою копією, і зміни PodDrop зникнуть.")
+        }
+        .sheet(isPresented: $showPolish) { PolishPreview() }
         .onAppear { state.openMainWindow = { openWindow(id: "main") } }
     }
 
-    @ViewBuilder func badge(for s: AppSection) -> some View {
-        switch s {
-        case .queue where !state.queued.isEmpty:
-            Text("\(state.queued.count)").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Capsule().fill(Color.orange.opacity(0.25)))
-        case .importer where !state.groups.isEmpty:
-            Text("\(state.groups.reduce(0) { $0 + $1.items.count })").font(.caption2).foregroundStyle(.secondary)
-        default: EmptyView()
+    var title: String {
+        switch state.section {
+        case .playlist(let id): return state.copy.playlists.first { $0.id == id }?.name ?? "Плейлист"
+        default: return state.section.title
         }
     }
 
-    var iPodFooter: some View {
-        HStack(spacing: 8) {
-            Circle().fill(state.iPodConnected ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(state.iPodName ?? state.iPodDisk?.lastPathComponent ?? "iPod не підключено").font(.caption.bold()).lineLimit(1)
-                if let snap = state.db.lastSnapshot {
-                    Text("вільно \(Fmt.bytes(snap.freeSpace))").font(.caption2).foregroundStyle(.secondary)
-                }
-                Text("PodDrop, \(AppState.versionString)").font(.caption2).foregroundStyle(.tertiary)
+    // MARK: - Бокова панель
+
+    var sidebar: some View {
+        List(selection: Binding<AppSection?>(get: { state.section }, set: { if let s = $0 { state.section = s } })) {
+            Section {
+                DeviceHeader()
             }
+            Section("Музика") {
+                row(.artists)
+                row(.albums)
+                row(.songs, count: state.copy.items(of: .music).count)
+            }
+            Section("Відео й інше") {
+                ForEach([MediaKind.video, .tvShow, .musicVideo, .podcast, .audiobook]) { k in
+                    row(.media(k), count: state.copy.items(of: k).count)
+                }
+            }
+            Section {
+                ForEach(state.copy.playlists.filter { !$0.deleted }) { p in
+                    playlistRow(p)
+                }
+                Button { state.newPlaylist() } label: {
+                    Label("Новий плейлист", systemImage: "plus")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+            } header: {
+                Text("Плейлисти")
+            }
+            Section {
+                row(.add, count: state.groups.reduce(0) { $0 + $1.items.count })
+                row(.history)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            Text("PodDrop, \(AppState.versionString)").font(.caption2).foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8)
+        }
+    }
+
+    func row(_ s: AppSection, count: Int = 0) -> some View {
+        Label {
+            HStack {
+                Text(s.title)
+                Spacer()
+                if count > 0 { Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+            }
+        } icon: {
+            Image(systemName: s.icon)
+        }
+        .tag(s)
+    }
+
+    @ViewBuilder func playlistRow(_ p: LibPlaylist) -> some View {
+        Group {
+            if renaming == p.id {
+                TextField("Назва", text: $renameText)
+                    .onSubmit { state.renamePlaylist(p.id, to: renameText); renaming = nil }
+                    .onExitCommand { renaming = nil }
+            } else {
+                Label {
+                    HStack {
+                        Text(p.name).lineLimit(1)
+                        Spacer()
+                        if p.changed || p.onIPodName == nil {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(.orange)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "music.note.list")
+                }
+            }
+        }
+        .tag(AppSection.playlist(p.id))
+        .contextMenu {
+            Button("Перейменувати") { renameText = p.name; renaming = p.id }
+            Button("Видалити плейлист", role: .destructive) { state.deletePlaylist(p.id) }
+        }
+        .dropDestination(for: String.self) { values, _ in
+            let ids = values.flatMap(AppState.itemIDs(fromDrag:))
+            state.addToPlaylist(p.id, ids)
+            return !ids.isEmpty
+        }
+    }
+
+    // MARK: - Вміст
+
+    @ViewBuilder var detail: some View {
+        switch state.section {
+        case .add: ImportView()
+        case .artists: ArtistsView(search: search)
+        case .albums: AlbumsView(search: search)
+        case .songs: ItemsTable(items: state.copy.items(of: .music), search: search, kind: .music)
+        case .media(let k): ItemsTable(items: state.copy.items(of: k), search: search, kind: k)
+        case .playlist(let id): PlaylistView(id: id)
+        case .history: HistoryView()
+        }
+    }
+
+    // MARK: - Повідомлення вгорі
+
+    @ViewBuilder var banners: some View {
+        if let v = state.newerVersionInstalled {
+            Banner(icon: "arrow.triangle.2.circlepath", tint: .accentColor,
+                   text: "Встановлено нову версію PodDrop \(v), а працює ще стара. Перезапусти, щоб зміни запрацювали.") {
+                Button("Перезапустити") { state.relaunch() }.buttonStyle(.borderedProminent)
+            }
+        }
+        if let e = state.deviceError, state.iPodConnected {
+            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, text: e) {
+                Button("Спробувати ще раз") { Task { await state.readIPod() } }
+                if !state.backups.isEmpty {
+                    Button("Повернути копію бази") { Task { await state.restoreLatestBackup() } }
+                }
+            }
+        }
+        if !state.polishSuggestions.isEmpty && state.section != .add && state.section != .history {
+            Banner(icon: "wand.and.stars", tint: .accentColor,
+                   text: "Автоперевірка знайшла, що виправити в тегах \(state.polishSuggestions.count) трек(ів): фіти у виконавцях, різне написання, зайві знаки.") {
+                Button("Подивитись") { showPolish = true }
+                Button("Виправити") { state.applySuggestions() }.buttonStyle(.borderedProminent)
+                Button { state.polishSuggestions = [:] } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+            }
+        }
+    }
+
+    // MARK: - Панель інструментів
+
+    @ToolbarContentBuilder var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { state.undo() } label: { Label("Скасувати", systemImage: "arrow.uturn.backward") }
+                .help(state.lastUndoLabel.map { "Скасувати: \($0)" } ?? "Скасувати останню зміну")
+                .disabled(state.undoStack.isEmpty)
+            Button { Task { await state.sync() } } label: {
+                Label(syncTitle, systemImage: "arrow.triangle.2.circlepath")
+            }
+            .help(state.iPodConnected ? "Зробити iPod таким, як копія на Маку" : "Підключи iPod — синхронізація почнеться сама")
+            .disabled(!state.iPodConnected || !state.copy.hasPendingChanges || state.isSyncing)
+            if state.iPodConnected {
+                Button { Task { await state.eject() } } label: { Label("Вийняти", systemImage: "eject") }
+                    .help("Синхронізувати (якщо треба) і безпечно вийняти iPod")
+                    .disabled(state.isSyncing)
+            }
+        }
+    }
+
+    var syncTitle: String {
+        let n = state.copy.pendingCount
+        if state.isSyncing { return "Синхронізую…" }
+        return n > 0 ? "Синхронізувати (\(n))" : "Синхронізовано"
+    }
+}
+
+/// Пристрій угорі бічної панелі: назва, модель, місце.
+struct DeviceHeader: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "ipod")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(state.iPodConnected ? Color.accentColor : .secondary)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(state.copy.readAt == nil ? "iPod" : state.copy.name).font(.headline).lineLimit(1)
+                Text(state.iPodConnected ? (state.copy.device.map { "\($0.model), \($0.capacityGB) ГБ" } ?? "підключено")
+                     : (state.copy.readAt.map { "не підключено · копія від \(Fmt.date.string(from: $0))" } ?? "не підключено"))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                if state.copy.capacity > 0 {
+                    let used = Double(state.copy.capacity - state.copy.free) / Double(state.copy.capacity)
+                    ProgressView(value: min(max(used, 0), 1)).controlSize(.small)
+                    Text("Вільно \(Fmt.bytes(state.copy.free))").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Смужка повідомлення над вмістом.
+struct Banner<Actions: View>: View {
+    var icon: String
+    var tint: Color
+    var text: String
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer()
+            actions()
         }
         .padding(10)
+        .background(tint.opacity(0.1))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }

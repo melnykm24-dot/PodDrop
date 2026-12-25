@@ -13,40 +13,59 @@ struct SettingsView: View {
 }
 
 struct GeneralSettings: View {
+    @EnvironmentObject var state: AppState
     @AppStorage(Pref.autoSyncOnConnect) var autoSync = true
     @AppStorage(Pref.autoDeleteAfterVerify) var autoDelete = true
-    @AppStorage(Pref.trashOriginals) var trashOriginals = true
-    @AppStorage(Pref.removeFromMusicLibrary) var removeFromMusic = true
+    @AppStorage(Pref.alsoAddToMusic) var alsoMusic = false
     @AppStorage(Pref.askPlaylistForLoose) var askPlaylist = true
     @AppStorage(Pref.showMenuBarIcon) var menuBar = true
-    @AppStorage(Pref.theme) var theme = "dark"
-    @AppStorage(Pref.orangeAccent) var orange = true
+    @AppStorage(Pref.theme) var theme = "system"
+    @AppStorage(Pref.orangeAccent) var orange = false
+    @AppStorage(Pref.iPodModel) var model = "C293"
+
+    static let models: [(String, String)] = [
+        ("C293", "iPod classic 160 ГБ (2009, сріблястий)"), ("C297", "iPod classic 160 ГБ (2009, чорний)"),
+        ("B562", "iPod classic 120 ГБ (2008, сріблястий)"), ("B565", "iPod classic 120 ГБ (2008, чорний)"),
+        ("B029", "iPod classic 80 ГБ (2007, сріблястий)"), ("B147", "iPod classic 80 ГБ (2007, чорний)"),
+        ("B145", "iPod classic 160 ГБ (2007, сріблястий)"), ("B150", "iPod classic 160 ГБ (2007, чорний)")
+    ]
 
     var body: some View {
         Form {
             Section("iPod") {
-                Toggle("Закидати чергу одразу, коли підключаю iPod", isOn: $autoSync)
-                Toggle("Прибирати файли з Мака, коли перевірено, що трек на iPod", isOn: $autoDelete)
-                if autoDelete {
-                    Toggle("Разом з файлами, які я кидав у програму", isOn: $trashOriginals).padding(.leading, 18)
-                    Toggle("І прибирати трек з бібліотеки «Музики»", isOn: $removeFromMusic).padding(.leading, 18)
-                    Text("Файли йдуть у Кошик, тож їх можна повернути, поки Кошик не очищено. Після очищення iPod стає єдиною копією.")
-                        .font(.caption).foregroundStyle(.secondary)
+                Toggle("Синхронізувати одразу, коли підключаю iPod або закидаю нове", isOn: $autoSync)
+                Toggle("Прибирати готові файли з Мака, коли вони вже на iPod", isOn: $autoDelete)
+                Text("Файли йдуть у Кошик, тож їх можна повернути, поки Кошик не очищено.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Модель", selection: $model) {
+                    ForEach(Self.models, id: \.0) { Text($0.1).tag($0.0) }
                 }
+                Text("Потрібна лише тоді, коли iPod сам не повідомляє модель. Від неї залежать розміри обкладинок і підпис бази.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Повернути копію бази iPod") { Task { await state.restoreLatestBackup() } }
+                        .disabled(!state.iPodConnected || state.backups.isEmpty)
+                    Button("Прибрати зайві файли з iPod") { Task { await state.cleanOrphans() } }
+                        .disabled(!state.iPodConnected)
+                }
+                Text("Перед кожним записом PodDrop зберігає копію бази iPod (п'ять останніх). «Зайві файли» — це музика, що лишилась на iPod без запису в базі, наприклад після висмикнутого кабелю.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Імпорт") {
                 Toggle("Питати, чи робити плейлист з окремих треків", isOn: $askPlaylist)
+                Toggle("Також додавати оброблені файли в «Музику»", isOn: $alsoMusic)
                 Toggle("Нотка в рядку меню (на неї можна кидати файли)", isOn: $menuBar)
                 Text("Нотка з'явиться чи зникне після перезапуску програми.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Вигляд") {
                 Picker("Тема", selection: $theme) {
-                    Text("Темна").tag("dark"); Text("Світла").tag("light"); Text("Як у системі").tag("system")
+                    Text("Як у системі").tag("system"); Text("Світла").tag("light"); Text("Темна").tag("dark")
                 }
-                Toggle("Помаранчевий акцент", isOn: $orange)
+                Toggle("Помаранчевий акцент замість системного", isOn: $orange)
             }
             Section("Про програму") {
                 LabeledContent("PodDrop") { Text(AppState.versionString) }
+                LabeledContent("Запис на iPod") { Text(PodSync.isAvailable ? "працює" : "помічник не знайдено").foregroundStyle(PodSync.isAvailable ? .green : .red) }
             }
             Section("Папки") {
                 LabeledContent("Готові файли") { Text(Paths.processed.path).font(.caption).textSelection(.enabled) }
@@ -130,7 +149,7 @@ struct CompilationSettings: View {
         Form {
             Section("Мої збірки") {
                 TextField("Виконавець альбому для збірок", text: $albumArtist)
-                Text("Однакове ім'я для всіх треків збірки тримає її одним альбомом у Cover Flow. Пункт «Compilations» на iPod вмикається в Settings → Music Menu.")
+                Text("Однакове ім'я для всіх треків збірки тримає її одним альбомом у Cover Flow. Збірку робиш у вкладці iPod: виділи пісні → меню → «Зробити збірку». Пункт «Compilations» на iPod вмикається в Settings → Music Menu.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Відтворення") {
@@ -147,13 +166,16 @@ struct HotkeysSettings: View {
     struct Key: Identifiable { var keys: String; var action: String; var id: String { keys } }
     let keys: [Key] = [
         Key(keys: "⌘O", action: "Додати файли"),
-        Key(keys: "⌘↩", action: "Обробити й закинути"),
-        Key(keys: "⇧⌘U", action: "Закинути чергу на iPod"),
-        Key(keys: "⌘R", action: "Оновити вміст iPod"),
-        Key(keys: "⌘N", action: "Нова збірка"),
-        Key(keys: "⌘1 … ⌘6", action: "Розділи: Закинути, Редактор, Черга, Збірки, iPod, Історія"),
-        Key(keys: "⌘S", action: "Зберегти теги в редакторі"),
-        Key(keys: "⌫", action: "Видалити вибрані треки з iPod (у вікні iPod)"),
+        Key(keys: "⌘↩", action: "Обробити закинуті файли"),
+        Key(keys: "⌘S", action: "Синхронізувати iPod"),
+        Key(keys: "⌘E", action: "Вийняти iPod"),
+        Key(keys: "⌘R", action: "Перечитати iPod"),
+        Key(keys: "⌘Z", action: "Скасувати останню зміну"),
+        Key(keys: "⌘N", action: "Новий плейлист"),
+        Key(keys: "⇧⌘K", action: "Перевірити всі теги"),
+        Key(keys: "⌘1 … ⌘9", action: "Розділи: Додати, Виконавці, Альбоми, Пісні, Фільми, ТВ-шоу, Подкасти, Аудіокниги, Історія"),
+        Key(keys: "⌫", action: "Видалити вибране з iPod (або з плейлиста)"),
+        Key(keys: "Подвійне клацання", action: "Інформація і теги"),
         Key(keys: "⌘,", action: "Налаштування")
     ]
     var body: some View {

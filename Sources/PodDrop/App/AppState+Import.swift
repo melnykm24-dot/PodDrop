@@ -25,7 +25,7 @@ extension AppState {
             return
         }
         groups.append(contentsOf: newGroups)
-        if !autoProcess { section = .importer }
+        if !autoProcess { section = .add }
         Task { await analyzeAll(autoProcess: autoProcess) }
     }
 
@@ -78,6 +78,15 @@ extension AppState {
                 }
                 let existing = await TagReader.read(item.url)
                 item.tags = TagCleaner.clean(existing.tags, kind: item.kind)
+                if item.kind.isVideo, let ep = TagCleaner.parseEpisode(item.url.deletingPathExtension().lastPathComponent) {
+                    item.kind = .tvShow
+                    item.tags.tvShow = ep.show
+                    item.tags.season = ep.season
+                    item.tags.episode = ep.episode
+                    if !ep.title.isEmpty { item.tags.title = ep.title }
+                    item.tags.album = ep.show
+                    item.tags.trackNumber = ep.episode
+                }
                 if item.tags.album.hasSuffix(" - Single") && existing.tags.album.trimmed.isEmpty { item.tags.album = "" } // справжній альбом спершу шукаємо
                 item.cover = existing.cover
                 if item.kind == .music {
@@ -221,10 +230,13 @@ extension AppState {
                 }
                 groups[gi].items[ii] = item
             }
-            // Однакове оформлення всіх тегів (і тих, що з MusicBrainz, і тих, що з файлу).
+            // Однакове оформлення всіх тегів. Назви з MusicBrainz не чіпаємо (там уже правильний регістр, «DAMN.» лишається «DAMN.»),
+            // лише шліфуємо знаки й фіти; теги з файлу ще й чистимо від сміття.
+            let known = knownArtists.union(TagPolisher.knownArtists(groups[gi].items.map(\.tags)))
             for ii in pending where groups[gi].items[ii].info?.isSupported == true {
                 let item = groups[gi].items[ii]
-                groups[gi].items[ii].tags = TagCleaner.clean(item.tags, kind: item.kind)
+                let base = item.releaseID == nil ? TagCleaner.clean(item.tags, kind: item.kind) : item.tags
+                groups[gi].items[ii].tags = TagPolisher.polish(base, kind: item.kind, known: known)
             }
 
             // 3. Збірка різних виконавців без позначки — ставимо її самі.
@@ -252,7 +264,7 @@ extension AppState {
                 let albumKey = (item.tags.albumArtist + "|" + item.tags.album).normalizedKey
                 let existingSize = item.cover.flatMap { ImageUtil.pixelSize($0) }
                 let tooSmall = existingSize.map { Int(min($0.width, $0.height)) < minSide } ?? true
-                if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall, item.kind != .video {
+                if Pref.d.bool(forKey: Pref.fetchCovers), tooSmall {
                     if let cached = coverCache[albumKey] {
                         item.cover = cached
                     } else if let found = await CoverArt.find(releaseID: item.releaseID, releaseGroupID: item.releaseGroupID,
@@ -318,6 +330,22 @@ extension AppState {
         isProcessing = true
         defer { isProcessing = false; busy = nil; progress = nil; Paths.cleanTemp() }
 
+        // Моя збірка: назва альбому, позначка, порядок треків — ще до обробки.
+        for gi in groups.indices {
+            guard case .compilation(let name) = groups[gi].destination else { continue }
+            let artist = Pref.d.string(forKey: Pref.compilationAlbumArtist) ?? "Різні виконавці"
+            let idx = groups[gi].items.indices.filter { groups[gi].items[$0].include && groups[gi].items[$0].kind == .music }
+            for (n, ii) in idx.enumerated() {
+                groups[gi].items[ii].tags.album = name
+                groups[gi].items[ii].tags.albumArtist = artist
+                groups[gi].items[ii].tags.compilation = true
+                groups[gi].items[ii].tags.trackNumber = n + 1
+                groups[gi].items[ii].tags.trackCount = idx.count
+                groups[gi].items[ii].tags.discNumber = 1
+                groups[gi].items[ii].tags.discCount = 1
+            }
+        }
+
         let work = groups.indices.flatMap { gi in groups[gi].items.indices.map { (gi, $0) } }
             .filter { groups[$0.0].items[$0.1].include && groups[$0.0].items[$0.1].status == .ready && !groups[$0.0].items[$0.1].needsDecision }
         guard !work.isEmpty else { return }
@@ -329,10 +357,13 @@ extension AppState {
             let item = groups[gi].items[ii]
             busy = "Обробляю \(n + 1) з \(work.count): \(item.tags.title.isEmpty ? item.url.lastPathComponent : item.tags.title)"
             do {
-                let rec = try await process(item, destination: groups[gi].destination)
-                db.tracks.append(rec)
-                if case .compilation(let name) = groups[gi].destination {
-                    attachToCompilation(named: name, recordID: rec.id)
+                let (file, tags) = try await process(item)
+                var playlist: String?
+                if case .playlist(let name) = groups[gi].destination { playlist = name }
+                await addToCopy(file: file, tags: tags, kind: item.kind, cover: item.cover, playlist: playlist, note: item.recognizedBy)
+                if Pref.d.bool(forKey: Pref.alsoAddToMusic) {
+                    do { _ = try await MusicBridge.addToLibrary(path: file.path) }
+                    catch { log("«Музика» не прийняла «\(tags.title)»: \(error.localizedDescription)", error: true) }
                 }
                 groups[gi].items[ii].status = .done
                 added += 1
@@ -340,16 +371,18 @@ extension AppState {
                 groups[gi].items[ii].status = .failed(error.localizedDescription)
                 log("Не вдалося обробити «\(item.url.lastPathComponent)»: \(error.localizedDescription)", error: true)
             }
-            save()
         }
-        if added > 0 {
-            log("Оброблено і додано в «Музику»: \(added) файл(ів).")
-            notify("PodDrop", "Готово: \(added) трек(ів). \(iPodConnected ? "Закидаю на iPod." : "Чекають у черзі, поки підключиш iPod.")")
+        guard added > 0 else { return }
+        log("Оброблено: \(added) файл(ів), вони в копії iPod і чекають синхронізації.")
+        if iPodConnected && Pref.d.bool(forKey: Pref.autoSyncOnConnect) {
+            await sync()
+        } else {
+            notify("PodDrop", "Готово: \(added) трек(ів). Підключи iPod — вони закинуться самі.")
         }
-        if iPodConnected { await syncQueue() }
     }
 
-    private func process(_ item: ImportItem, destination: ImportDestination) async throws -> TrackRecord {
+    /// Конвертація і теги. Повертає готовий файл у ~/Music/PodDrop.
+    private func process(_ item: ImportItem) async throws -> (URL, TrackTags) {
         guard let info = item.info else { throw ConversionError.failed("Файл не проаналізовано.") }
         var tags = item.tags
         if tags.title.isEmpty { tags.title = item.url.deletingPathExtension().lastPathComponent }
@@ -365,8 +398,7 @@ extension AppState {
         let srcExt = item.url.pathExtension.lowercased()
         var outURL: URL
         let tempOut = Paths.temp.appendingPathComponent(UUID().uuidString)
-        switch item.kind {
-        case .video:
+        if item.kind.isVideo {
             outURL = dir.appendingPathComponent(baseName).appendingPathExtension("m4v")
             let tmp = tempOut.appendingPathExtension("m4v")
             try await VideoConverter.convert(input: item.url, output: tmp) { [weak self] p in
@@ -374,10 +406,10 @@ extension AppState {
             }
             outURL = Paths.unique(outURL)
             try FileManager.default.moveItem(at: tmp, to: outURL)
-        default:
+        } else {
             let wantExt = item.kind == .audiobook ? "m4b" : "m4a"
             if info.isLossless {
-                let alreadyCD = info.codecName == "ALAC" && info.sampleRate == 44_100 && info.bitDepth == 16
+                let alreadyCD = info.codecName == "ALAC" && info.sampleRate == 44_100 && info.bitDepth <= 16
                 let tmp = tempOut.appendingPathExtension(wantExt)
                 if alreadyCD { try AudioConverter.copy(input: item.url, output: tmp) }
                 else { try AudioConverter.convertToALAC(input: item.url, output: tmp) }
@@ -395,29 +427,6 @@ extension AppState {
         if isMP4 {
             try MP4Tagger.write(tags: tags, cover: item.cover, kind: item.kind, to: outURL)
         }
-
-        var rec = TrackRecord(tags: tags)
-        rec.kind = item.kind
-        rec.duration = info.duration
-        rec.sourcePath = item.url.path
-        rec.processedPath = outURL.path
-        rec.fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? NSNumber)?.int64Value ?? 0
-        rec.musicBrainzRecordingID = item.recordingID
-        rec.musicBrainzReleaseID = item.releaseID
-        rec.lossyWarning = item.qualityWarning
-        if let cover = item.cover { rec.coverFile = ImageUtil.saveCover(cover, name: rec.id.uuidString) }
-        if case .playlist(let name) = destination { rec.playlists = [name] }
-
-        // Додаємо в «Музику». Для mp3 та інших не-MP4 теги й обкладинку ставить сама «Музика».
-        let pid = try await MusicBridge.addToLibrary(path: outURL.path)
-        rec.libraryPersistentID = pid
-        // Теги ставимо і в «Музиці», щоб її база точно збігалася з почищеними тегами.
-        do {
-            try await MusicBridge.setTags(tags, kind: item.kind, pid: pid, onIPod: nil, coverPath: rec.coverFile)
-        } catch {
-            log("«Музика» не прийняла теги для «\(tags.title)»: \(error.localizedDescription)", error: true)
-        }
-        rec.location = .queued
-        return rec
+        return (outURL, tags)
     }
 }

@@ -29,7 +29,7 @@ struct ReleaseCandidate: Identifiable, Hashable {
 
 /// Трек, якому шукаємо теги (з вікна імпорту або з редактора).
 struct TagTarget: Identifiable {
-    var id: UUID
+    var id: String
     var tags: TrackTags
     var duration: Double
 }
@@ -203,8 +203,8 @@ enum TagSources {
     }
 
     /// Зіставляє треки користувача з треками видання: за назвою, потім за тривалістю, потім за номером.
-    static func match(_ targets: [TagTarget], to tracks: [CandidateTrack]) -> [UUID: CandidateTrack] {
-        var result: [UUID: CandidateTrack] = [:]
+    static func match(_ targets: [TagTarget], to tracks: [CandidateTrack]) -> [String: CandidateTrack] {
+        var result: [String: CandidateTrack] = [:]
         var used = Set<Int>()
         for t in targets {
             let key = t.tags.title.normalizedKey
@@ -246,6 +246,6 @@ enum TagSources {
         t.discNumber = track.disc
         t.discCount = Set(all.map(\.disc)).count
         t.compilation = c.isCompilation
-        return TagCleaner.clean(t, kind: .music)
+        return TagPolisher.polish(t, kind: .music)
     }
 }

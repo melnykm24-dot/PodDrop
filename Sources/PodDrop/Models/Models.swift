@@ -1,23 +1,64 @@
 import Foundation
 
-/// Де трек зараз фізично знаходиться.
-enum TrackLocation: String, Codable {
-    case queued        // оброблений, чекає підключення iPod
-    case onlyMac       // є на Маку (в «Музиці»), але не на iPod
-    case onIPod        // є на iPod (на Маку може вже не бути)
-    case failed
-}
-
-/// Що це за медіа.
+/// Що це за медіа. Кожен вид лягає у своє меню iPod.
 enum MediaKind: String, Codable, CaseIterable, Identifiable {
-    case music, audiobook, podcast, video
+    case music, audiobook, podcast
+    case video          // фільм
+    case tvShow, musicVideo
     var id: String { rawValue }
     var title: String {
         switch self {
         case .music: return "Музика"
         case .audiobook: return "Аудіокнига"
         case .podcast: return "Подкаст"
-        case .video: return "Відео"
+        case .video: return "Фільм"
+        case .tvShow: return "ТВ-шоу"
+        case .musicVideo: return "Музичне відео"
+        }
+    }
+    /// Назва розділу (як у меню iPod).
+    var sectionTitle: String {
+        switch self {
+        case .music: return "Пісні"
+        case .audiobook: return "Аудіокниги"
+        case .podcast: return "Подкасти"
+        case .video: return "Фільми"
+        case .tvShow: return "ТВ-шоу"
+        case .musicVideo: return "Музичні відео"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .music: return "music.note"
+        case .audiobook: return "book"
+        case .podcast: return "mic"
+        case .video: return "film"
+        case .tvShow: return "tv"
+        case .musicVideo: return "music.note.tv"
+        }
+    }
+    var isVideo: Bool { self == .video || self == .tvShow || self == .musicVideo }
+    /// Чи запам'ятовувати місце відтворення (книги й подкасти).
+    var remembersPosition: Bool { self == .audiobook || self == .podcast }
+    /// Назва типу для помічника podsync.
+    var podMedia: String {
+        switch self {
+        case .music: return "audio"
+        case .audiobook: return "audiobook"
+        case .podcast: return "podcast"
+        case .video: return "movie"
+        case .tvShow: return "tvshow"
+        case .musicVideo: return "musicvideo"
+        }
+    }
+    init(podMedia: String) {
+        switch podMedia {
+        case "audiobook": self = .audiobook
+        case "podcast": self = .podcast
+        case "movie": self = .video
+        case "tvshow": self = .tvShow
+        case "musicvideo": self = .musicVideo
+        default: self = .music
         }
     }
 }
@@ -37,77 +78,36 @@ struct TrackTags: Codable, Hashable {
     var lyrics: String = ""
     var compilation: Bool = false
     var gapless: Bool = true
-}
+    // Серіали
+    var tvShow: String = ""
+    var season: Int = 0
+    var episode: Int = 0
 
-/// Один трек у базі програми.
-struct TrackRecord: Codable, Identifiable, Hashable {
-    var id: UUID = UUID()
-    var tags: TrackTags
-    /// Рідний альбом до того, як трек потрапив у збірку. Потрібен, щоб повернути.
-    var originalTags: TrackTags?
-    var originalCoverFile: String?
-    var duration: Double = 0
-    var fileSize: Int64 = 0
-    var kind: MediaKind = .music
-    var sourcePath: String?          // файл, який кинули в програму
-    var processedPath: String?       // готовий ALAC/відео файл
-    var coverFile: String?           // обкладинка в кеші програми
-    var musicBrainzRecordingID: String?
-    var musicBrainzReleaseID: String?
-    var libraryPersistentID: String? // ID треку в бібліотеці «Музики»
-    var iPodPersistentID: String?    // ID копії на iPod
-    var location: TrackLocation = .queued
-    var compilationID: UUID?
-    var playlists: [String] = []     // плейлисти, в які він має потрапити / в яких є
-    var lossyWarning: String?
-    var addedAt: Date = Date()
-    var lastError: String?
-    /// Теги змінено, коли iPod був відключений: застосувати на iPod при наступному підключенні.
-    var needsTagSync: Bool = false
+    init() {}
 
-    var displayTitle: String { tags.title.isEmpty ? (sourcePath.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "Без назви") : tags.title }
-}
+    enum CodingKeys: String, CodingKey {
+        case title, artist, album, albumArtist, trackNumber, trackCount, discNumber, discCount, year, genre, lyrics, compilation, gapless, tvShow, season, episode
+    }
 
-/// Власна збірка Paul, що на iPod виглядає як альбом-«Збірка» з обкладинкою.
-struct Compilation: Codable, Identifiable, Hashable {
-    var id: UUID = UUID()
-    var name: String
-    var coverFile: String?
-    var trackIDs: [UUID] = []
-    var createdAt: Date = Date()
-}
-
-/// Знімок вмісту iPod з останнього підключення (його можна дивитись без iPod).
-struct IPodTrack: Codable, Identifiable, Hashable {
-    var id: String { persistentID }
-    var persistentID: String
-    var name: String
-    var artist: String
-    var album: String
-    var albumArtist: String
-    var duration: Double
-    var size: Int64
-    var compilation: Bool
-    var kind: String
-    var matchedRecordID: UUID?
-}
-
-struct IPodPlaylist: Codable, Identifiable, Hashable {
-    var id: String { name }
-    var name: String
-    var trackIDs: [String]
-}
-
-struct IPodSnapshot: Codable {
-    var name: String
-    var capacity: Int64
-    var freeSpace: Int64
-    var tracks: [IPodTrack]
-    var playlists: [IPodPlaylist]
-    var takenAt: Date
-
-    var compilations: [String: [IPodTrack]] {
-        Dictionary(grouping: tracks.filter { $0.compilation && !$0.album.isEmpty }, by: { $0.album })
+    /// Старі бази (до 1.3) не мають нових полів — читаємо м'яко.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? ""
+        album = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        albumArtist = try c.decodeIfPresent(String.self, forKey: .albumArtist) ?? ""
+        trackNumber = try c.decodeIfPresent(Int.self, forKey: .trackNumber) ?? 0
+        trackCount = try c.decodeIfPresent(Int.self, forKey: .trackCount) ?? 0
+        discNumber = try c.decodeIfPresent(Int.self, forKey: .discNumber) ?? 0
+        discCount = try c.decodeIfPresent(Int.self, forKey: .discCount) ?? 0
+        year = try c.decodeIfPresent(String.self, forKey: .year) ?? ""
+        genre = try c.decodeIfPresent(String.self, forKey: .genre) ?? ""
+        lyrics = try c.decodeIfPresent(String.self, forKey: .lyrics) ?? ""
+        compilation = try c.decodeIfPresent(Bool.self, forKey: .compilation) ?? false
+        gapless = try c.decodeIfPresent(Bool.self, forKey: .gapless) ?? true
+        tvShow = try c.decodeIfPresent(String.self, forKey: .tvShow) ?? ""
+        season = try c.decodeIfPresent(Int.self, forKey: .season) ?? 0
+        episode = try c.decodeIfPresent(Int.self, forKey: .episode) ?? 0
     }
 }
 

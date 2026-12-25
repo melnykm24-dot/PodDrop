@@ -4,7 +4,7 @@ import SwiftUI
 struct TagSourcesView: View {
     let targets: [TagTarget]
     /// Нові теги для кожного треку і обкладинка (якщо знайшлась).
-    let onApply: ([UUID: TrackTags], Data?) -> Void
+    let onApply: ([String: TrackTags], Data?) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var artist = ""
@@ -20,7 +20,7 @@ struct TagSourcesView: View {
     @State private var applying = false
 
     var current: ReleaseCandidate? { candidates.first { $0.id == selected } }
-    var matches: [UUID: CandidateTrack] { TagSources.match(targets, to: tracks) }
+    var matches: [String: CandidateTrack] { TagSources.match(targets, to: tracks) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -140,7 +140,7 @@ struct TagSourcesView: View {
         guard let c = current else { return }
         applying = true
         defer { applying = false }
-        var out: [UUID: TrackTags] = [:]
+        var out: [String: TrackTags] = [:]
         let m = matches
         for t in targets {
             if let track = m[t.id] { out[t.id] = TagSources.apply(c, track: track, all: tracks, to: t.tags) }

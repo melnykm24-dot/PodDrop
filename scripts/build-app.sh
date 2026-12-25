@@ -25,7 +25,18 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 bash scripts/fetch-fpcalc.sh "$APP/Contents/Resources"
 
+echo "==> Помічник для запису на iPod"
+bash scripts/build-helper.sh "$APP/Contents/Resources/podsync"
+brew list --formula dylibbundler >/dev/null 2>&1 || brew install dylibbundler
+# Кладемо бібліотеки glib, gdk-pixbuf і libplist у програму, щоб Paul не треба було нічого встановлювати.
+dylibbundler -od -b -x "$APP/Contents/Resources/podsync" -d "$APP/Contents/Frameworks/" -p @executable_path/../Frameworks/ >/dev/null
+if otool -L "$APP/Contents/Resources/podsync" "$APP"/Contents/Frameworks/*.dylib | grep -E "/opt/homebrew|/usr/local/(opt|Cellar)"; then
+  echo "ПОМИЛКА: помічник посилається на бібліотеки поза програмою"; exit 1
+fi
+
 echo "==> Підпис (локальний, без Apple ID)"
+for f in "$APP"/Contents/Frameworks/*.dylib; do codesign --force -s - "$f"; done
+codesign --force -s - "$APP/Contents/Resources/podsync"
 codesign --force --deep -s - "$APP"
 
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"

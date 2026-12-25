@@ -20,6 +20,8 @@ enum Pref {
     static let orangeAccent = "orangeAccent"
     static let renamePattern = "renamePattern"
     static let filenamePattern = "filenamePattern"
+    static let iPodModel = "iPodModel"
+    static let alsoAddToMusic = "alsoAddToMusic"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -37,13 +39,17 @@ enum Pref {
             showMenuBarIcon: true,
             compilationAlbumArtist: "Різні виконавці",
             discogsToken: "",
-            theme: "dark",
-            orangeAccent: true,
+            theme: "system",
+            orangeAccent: false,
             renamePattern: "%track% %title%",
-            filenamePattern: "%artist% - %title%"
+            filenamePattern: "%artist% - %title%",
+            iPodModel: "C293",
+            alsoAddToMusic: false
         ])
     }
 
     static var d: UserDefaults { .standard }
+    /// Модель iPod для SysInfo, якщо iPod сам її не записав (типово — Classic 160 ГБ 2009, як у Paul).
+    static var iPodModelNumber: String { d.string(forKey: iPodModel) ?? "C293" }
     static var acoustID: String { d.string(forKey: acoustIDKey)?.trimmed ?? "" }
 }

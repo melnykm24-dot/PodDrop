@@ -141,6 +141,12 @@ enum MP4Tagger {
         case .audiobook: items.append(flag("stik", 2))
         case .podcast: items.append(flag("stik", 21)); items.append(flag("pcst", 1))
         case .video: items.append(flag("stik", 9))
+        case .tvShow:
+            items.append(flag("stik", 10))
+            if let t = text("tvsh", tags.tvShow) { items.append(t) }
+            if tags.season > 0 { var v = Data(); v.appendU32(UInt32(tags.season)); items.append(item("tvsn", dataType: 21, v)) }
+            if tags.episode > 0 { var v = Data(); v.appendU32(UInt32(tags.episode)); items.append(item("tves", dataType: 21, v)) }
+        case .musicVideo: items.append(flag("stik", 6))
         case .music: items.append(flag("stik", 1))
         }
         if let cover, !cover.isEmpty {

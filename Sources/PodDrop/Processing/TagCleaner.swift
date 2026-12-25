@@ -36,10 +36,11 @@ enum TagCleaner {
         }
         title = normalizeFeatInTitle(title)
 
-        r.artist = fixCase(artist)
+        r.artist = looksLikeAcronym(artist) ? artist : fixCase(artist)
         r.title = fixCase(title)
         r.album = fixCase(cleanTitle(t.album))
-        r.albumArtist = fixCase(cleanArtist(splitFeat(t.albumArtist).0))
+        let aa = cleanArtist(splitFeat(t.albumArtist).0)
+        r.albumArtist = looksLikeAcronym(aa) ? aa : fixCase(aa)
         r.genre = t.genre.trimmed.isEmpty ? "" : fixCase(t.genre.trimmed)
         r.year = String(t.year.filter(\.isNumber).prefix(4))
         if kind == .music {
@@ -197,6 +198,12 @@ enum TagCleaner {
         return tidy(x)
     }
 
+    /// ABBA, MGMT, HAIM, AC/DC: одне коротке слово великими — це назва, а не «крик».
+    static func looksLikeAcronym(_ s: String) -> Bool {
+        let t = s.trimmed
+        return !t.contains(" ") && t.count <= 6 && t == t.uppercased()
+    }
+
     /// ВЕЛИКІ або маленькі літери → «Як У Назві Альбому». Змішаний регістр не чіпаємо (AC/DC, iPod).
     static func fixCase(_ s: String) -> String {
         let letters = s.unicodeScalars.filter { CharacterSet.letters.contains($0) }
@@ -211,5 +218,28 @@ enum TagCleaner {
             if f == "(" || f == "[" , w.count > 1 { return String(f) + w.dropFirst().prefix(1).uppercased() + w.dropFirst(2) }
             return f.uppercased() + w.dropFirst()
         }.joined(separator: " ")
+    }
+
+    /// «Назва серіалу S01E02 Назва серії», «Show.Name.1x02», «Серіал - s1e2 - ...» → серіал, сезон, серія, назва.
+    static func parseEpisode(_ name: String) -> (show: String, season: Int, episode: Int, title: String)? {
+        let n = name.replacingOccurrences(of: "_", with: " ")
+        let patterns = [#"(?i)^(.*?)[\s.\-]*s(\d{1,2})[\s.]*e(\d{1,3})(.*)$"#, #"(?i)^(.*?)[\s.\-]+(\d{1,2})x(\d{1,3})(.*)$"#]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p),
+                  let m = re.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)), m.numberOfRanges == 5,
+                  let r1 = Range(m.range(at: 1), in: n), let r2 = Range(m.range(at: 2), in: n),
+                  let r3 = Range(m.range(at: 3), in: n), let r4 = Range(m.range(at: 4), in: n),
+                  let season = Int(n[r2]), let episode = Int(n[r3]) else { continue }
+            func tidyPart(_ x: Substring) -> String {
+                String(x).replacingOccurrences(of: ".", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " -–_[]()")).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+            }
+            let show = tidyPart(n[r1])
+            var title = tidyPart(n[r4])
+            // Хвіст з якістю й групою релізу («720p WEB-DL x264») — не назва серії.
+            title = title.replacingOccurrences(of: #"(?i)\b(480p|720p|1080p|2160p|4k|web[- ]?dl|webrip|hdtv|bluray|x264|x265|h264|hevc|aac).*$"#, with: "", options: .regularExpression).trimmed
+            guard !show.isEmpty else { continue }
+            return (show, season, episode, title)
+        }
+        return nil
     }
 }

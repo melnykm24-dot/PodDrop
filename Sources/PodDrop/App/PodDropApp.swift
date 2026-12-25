@@ -6,6 +6,10 @@ struct PodDropApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var state = AppState.shared
 
+    init() {
+        SelfTest.runIfRequested()
+    }
+
     var body: some Scene {
         Window("PodDrop", id: "main") {
             ContentView()
@@ -58,25 +62,33 @@ struct PodDropCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Додати файли…") { state.chooseFiles() }
                 .keyboardShortcut("o", modifiers: .command)
-            Button("Нова збірка") {
-                state.section = .compilations
-                state.pendingNewCompilation = true
-            }
-            .keyboardShortcut("n", modifiers: .command)
+            Button("Новий плейлист") { state.newPlaylist() }
+                .keyboardShortcut("n", modifiers: .command)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button("Скасувати зміну") { state.undo() }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(state.undoStack.isEmpty)
         }
         CommandMenu("iPod") {
             Button("Обробити й закинути") { Task { await state.processAll() } }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(state.groups.isEmpty || state.isAnalyzing)
-            Button("Закинути чергу на iPod") { Task { await state.syncQueue() } }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
-                .disabled(!state.iPodConnected || state.queued.isEmpty)
-            Button("Оновити вміст iPod") { Task { await state.refreshIPod() } }
+            Button("Синхронізувати") { Task { await state.sync() } }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!state.iPodConnected || !state.copy.hasPendingChanges || state.isSyncing)
+            Button("Перечитати iPod") { Task { await state.readIPod() } }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!state.iPodConnected)
+                .disabled(!state.iPodConnected || state.isSyncing)
+            Button("Перевірити всі теги") { state.polishEverything() }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+            Divider()
+            Button("Вийняти iPod") { Task { await state.eject() } }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(!state.iPodConnected || state.isSyncing)
         }
         CommandMenu("Перейти") {
-            ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
+            ForEach(Array(AppSection.shortcuts.enumerated()), id: \.offset) { i, s in
                 Button(s.title) { state.section = s }
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
             }
@@ -95,10 +107,10 @@ extension AppState {
     }
 }
 
-/// Тема: темна з помаранчевим акцентом (як просив Paul), або системна/світла.
+/// Тема: як у системі (стиль Apple), або світла/темна; акцент системний або помаранчевий.
 struct ThemeModifier: ViewModifier {
-    @AppStorage(Pref.theme) var theme = "dark"
-    @AppStorage(Pref.orangeAccent) var orange = true
+    @AppStorage(Pref.theme) var theme = "system"
+    @AppStorage(Pref.orangeAccent) var orange = false
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)

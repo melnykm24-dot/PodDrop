@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 /// Нотка в рядку меню. На неї можна кинути файли — вони обробляться без відкриття вікна.
-/// Поруч показується, скільки треків чекає в черзі.
+/// Поруч показується, скільки змін чекає синхронізації.
 @MainActor
 final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestination {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -28,9 +28,9 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
     }
 
     private func refresh() {
-        let n = state.queued.count
+        let n = state.copy.pendingCount
         item.button?.title = n > 0 ? " \(n)" : ""
-        item.button?.toolTip = state.busy ?? (n > 0 ? "У черзі на iPod: \(n)" : "PodDrop: кинь сюди музику")
+        item.button?.toolTip = state.busy ?? (n > 0 ? "Чекають синхронізації з iPod: \(n)" : "PodDrop: кинь сюди музику")
         item.menu = buildMenu()
     }
 
@@ -43,12 +43,12 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
             m.addItem(.separator())
         }
         m.addItem(withTitle: "Відкрити PodDrop", action: #selector(openApp), keyEquivalent: "").target = self
-        let sync = m.addItem(withTitle: "Закинути чергу на iPod (\(state.queued.count))", action: #selector(syncNow), keyEquivalent: "")
+        let sync = m.addItem(withTitle: "Синхронізувати iPod (\(state.copy.pendingCount))", action: #selector(syncNow), keyEquivalent: "")
         sync.target = self
-        sync.isEnabled = state.iPodConnected && !state.queued.isEmpty
-        let refresh = m.addItem(withTitle: state.iPodConnected ? "Оновити iPod «\(state.iPodName ?? "")»" : "iPod не підключено", action: #selector(refreshIPod), keyEquivalent: "")
-        refresh.target = self
-        refresh.isEnabled = state.iPodConnected
+        sync.isEnabled = state.iPodConnected && state.copy.hasPendingChanges && !state.isSyncing
+        let eject = m.addItem(withTitle: state.iPodConnected ? "Вийняти iPod «\(state.copy.name)»" : "iPod не підключено", action: #selector(ejectIPod), keyEquivalent: "")
+        eject.target = self
+        eject.isEnabled = state.iPodConnected && !state.isSyncing
         m.addItem(.separator())
         m.addItem(withTitle: "Налаштування…", action: #selector(openSettings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "Вийти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -56,8 +56,8 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
     }
 
     @objc private func openApp() { state.showMainWindow() }
-    @objc private func syncNow() { Task { await state.syncQueue() } }
-    @objc private func refreshIPod() { Task { await state.refreshIPod() } }
+    @objc private func syncNow() { Task { await state.sync() } }
+    @objc private func ejectIPod() { Task { await state.eject() } }
     @objc private func openSettings() {
         NSApp.activate(ignoringOtherApps: true)
         if #available(macOS 14, *) {

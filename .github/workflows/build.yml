@@ -2,7 +2,7 @@ name: Зібрати PodDrop
 
 on:
   push:
-    branches: [main]
+    branches: [main, v1.3]
   workflow_dispatch:
 
 jobs:
@@ -12,8 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Версія Swift
         run: swift --version
-      - name: Тести чистки тегів
-        run: swift test --filter 'TagCleanerTests|AudioConverterTests|IPodDatabaseTests'
+      - name: Помічник для запису на iPod
+        run: bash scripts/build-helper.sh .build-helper/podsync
+      - name: Тести (звук біт у біт, спектр, обкладинки, теги, запис на несправжній iPod)
+        env:
+          PODSYNC_PATH: ${{ github.workspace }}/.build-helper/podsync
+        run: swift test --skip MusicBrainzTests
       - name: Живі тести MusicBrainz (не блокують збірку)
         continue-on-error: true
         run: swift test --filter MusicBrainzTests
@@ -21,20 +25,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/build-app.sh
+      - name: Самоперевірка готової програми на несправжньому iPod
+        run: |
+          set -o pipefail
+          build/PodDrop.app/Contents/MacOS/PodDrop --selftest "$RUNNER_TEMP/selftest" 2>&1 | grep -v "^20[0-9][0-9]-" | tee selftest.txt
       - name: Перевірити модуль розпізнавання
         run: |
           set -e
           FP=build/PodDrop.app/Contents/Resources/fpcalc
           test -x "$FP"
-          file "$FP"
-          codesign --verify --verbose "$FP"
           codesign --verify --deep --verbose build/PodDrop.app
           "$FP" -version
-          say -o /tmp/test.aiff "Перевірка модуля розпізнавання музики PodDrop, один, два, три, чотири, п'ять" || say -o /tmp/test.aiff "testing the podcast fingerprint module one two three four five six seven"
-          "$FP" -json /tmp/test.aiff | head -c 200; echo
-      - name: Перевірити відповідь AcoustID на неправильний ключ
-        continue-on-error: true
-        run: curl -s -X POST -d "client=wrongkey123&format=json&duration=30&fingerprint=AQAAAA" https://api.acoustid.org/v2/lookup; echo
       - name: Номер версії
         run: echo "VERSION=$(cat build/version.txt)" >> "$GITHUB_ENV"
       - name: Викласти DMG
